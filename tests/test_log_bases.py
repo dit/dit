@@ -24,6 +24,7 @@ from dit.divergences import (
     jensen_shannon_divergence,
     kullback_leibler_divergence,
     renyi_divergence,
+    smooth_max_divergence,
     tsallis_divergence,
     variational_distance,
 )
@@ -62,6 +63,7 @@ LOG_PAIRWISE = [
     lambda p, q: renyi_divergence(p, q, 2),
     lambda p, q: renyi_divergence(p, q, np.inf),
     lambda p, q: hypothesis_testing_divergence(p, q, 0.1),
+    lambda p, q: smooth_max_divergence(p, q, 0.1),
 ]
 
 UNITLESS_PAIRWISE = [

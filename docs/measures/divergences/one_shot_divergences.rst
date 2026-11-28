@@ -109,13 +109,65 @@ The best weight is the likelihood ratio of the outcome on which the optimal test
    In [12]: (1 - 0.1 - hockey_stick_divergence(p, q, 0.5)) / 0.5
    Out[12]: 0.8
 
+Smooth Max-Divergence
+=====================
+
+The max-divergence :cite:`datta2009min` of a distribution from :math:`Q` is the logarithm of its largest likelihood ratio, the :doc:`Rényi divergence </measures/divergences/generalized_divergences>` of order :math:`\infty`. It extends to subnormalized distributions :math:`\tilde{P}` as :math:`D_{\max}(\tilde{P} \| Q) = \log_2 \min \{ c : \tilde{p} \leq c q \}`. A single unlikely outcome can make it large, so the smooth max-divergence minimizes it over the subnormalized distributions within purified distance :math:`\epsilon` of :math:`P` :cite:`tomamichel2016quantum`:
+
+.. math::
+
+   D_{\max}^\epsilon(P \| Q) = \min \left\{ D_{\max}(\tilde{P} \| Q) : \tilde{p} \geq 0,\ \sum_x \tilde{p}(x) \leq 1,\ \sum_x \sqrt{\tilde{p}(x) p(x)} \geq \sqrt{1 - \epsilon^2} \right\}.
+
+For a fixed bound :math:`c`, the best :math:`\tilde{p}` is :math:`\min(c q, t p)`, which caps the outcomes with the largest likelihood ratios, so the divergence is exact. For the coins above:
+
+.. ipython::
+
+   In [13]: from dit.divergences import smooth_max_divergence
+
+   @doctest float
+   In [14]: smooth_max_divergence(p, q, 0)
+   Out[14]: 0.5849625007211562
+
+   @doctest float
+   In [15]: smooth_max_divergence(p, q, 0.1)
+   Out[15]: 0.39798157189593725
+
+Its properties:
+
+* At :math:`\epsilon = 0` it is the Rényi divergence of order :math:`\infty`, and it decreases as :math:`\epsilon` grows.
+* It obeys the data-processing inequality.
+* It can be negative, because smoothing may lower the mass: :math:`D_{\max}^\epsilon(P \| P) = \log_2(1 - \epsilon^2)`.
+* It is bounded through the hockey-stick divergence :cite:`tomamichel2016quantum`: if :math:`E_\gamma(P \| Q) = 1 - \sqrt{1 - \epsilon^2}`, then :math:`D_{\max}^\epsilon(P \| Q) \leq \log_2 \gamma`.
+* It is bounded by the Rényi divergences of order :math:`\alpha > 1` :cite:`tomamichel2016quantum`:
+
+  .. math::
+
+     D_{\max}^\epsilon(P \| Q) \leq D_\alpha(P \| Q) + \frac{1}{\alpha - 1} \log_2 \frac{1}{1 - \sqrt{1 - \epsilon^2}}.
+
+Datta :cite:`datta2009min` smooths instead over the subnormalized distributions with :math:`\sum_x |\tilde{p}(x) - p(x)| \leq \epsilon`. Like the hypothesis-testing divergence, the smooth max-divergence grows at the rate of the Kullback-Leibler divergence for independent samples :cite:`tomamichel2016quantum`, and slowly; for the coins of the Stein's lemma example:
+
+.. ipython::
+
+   In [16]: from dit.divergences.pmf import smooth_max_divergence as d_max
+
+   In [17]: def max_rate(n, epsilon=0.1):
+      ....:     k = np.arange(n + 1)
+      ....:     return d_max(binom.pmf(k, n, 0.3), binom.pmf(k, n, 0.6), epsilon) / n
+
+   @doctest float
+   In [18]: [round(max_rate(n), 4) for n in (10, 100, 1000)]
+   Out[18]: [0.5919, 0.4198, 0.3216]
+
 API
 ===
 
-The pmf forms, ``dit.divergences.pmf.hypothesis_testing_divergence(p, q, epsilon)`` and ``dit.divergences.pmf.hockey_stick_divergence(p, q, gamma)``, take two aligned probability vectors.
+The pmf forms, ``dit.divergences.pmf.hypothesis_testing_divergence(p, q, epsilon)``, ``dit.divergences.pmf.hockey_stick_divergence(p, q, gamma)`` and ``dit.divergences.pmf.smooth_max_divergence(p, q, epsilon)``, take two aligned probability vectors.
 
 .. autofunction:: hypothesis_testing_divergence
    :no-index:
 
 .. autofunction:: hockey_stick_divergence
+   :no-index:
+
+.. autofunction:: smooth_max_divergence
    :no-index:

@@ -29,6 +29,9 @@ from .one_shot_divergences import (
 from .one_shot_divergences import (
     hypothesis_testing_divergence_pmf as hypothesis_testing_divergence,
 )
+from .one_shot_divergences import (
+    smooth_max_divergence_pmf as smooth_max_divergence,
+)
 from .variational_distance import (
     bhattacharyya_angle_pmf as bhattacharyya_angle,
 )
@@ -72,6 +75,7 @@ __all__ = (
     "jensen_shannon_divergence2",
     "maximum_correlation",
     "relative_entropy",
+    "smooth_max_divergence",
     "variational_distance",
 )
 

@@ -8,9 +8,11 @@ A randomized test between the hypotheses :math:`P` and :math:`Q` is a function
 :math:`Q(T)`. The hypothesis-testing divergence :cite:`wang2012one` is minus the
 logarithm of the smallest error under :math:`Q` once the error under :math:`P`
 is at most :math:`\\epsilon`, and the hockey-stick divergence
-:cite:`polyanskiy2010channel,sason2016f` is its Lagrangian dual. By the
-Neyman-Pearson lemma, both are computed exactly by sorting the likelihood ratio
-:math:`p / q`.
+:cite:`polyanskiy2010channel,sason2016f` is its Lagrangian dual. The smooth
+max-divergence :cite:`datta2009min,tomamichel2016quantum` is the smallest
+max-divergence from :math:`Q` of a subnormalized distribution near :math:`P`.
+By the Neyman-Pearson lemma, all three are computed exactly by sorting the
+likelihood ratio :math:`p / q`.
 """
 
 import numpy as np
@@ -24,6 +26,8 @@ __all__ = (
     "hockey_stick_divergence_pmf",
     "hypothesis_testing_divergence",
     "hypothesis_testing_divergence_pmf",
+    "smooth_max_divergence",
+    "smooth_max_divergence_pmf",
 )
 
 
@@ -273,3 +277,149 @@ def hockey_stick_divergence(dist1, dist2, gamma, rvs=None):
     """
     p, q = _union_pmfs(dist1, dist2, rvs)
     return hockey_stick_divergence_pmf(p, q, gamma)
+
+
+def smooth_max_divergence_pmf(p, q, epsilon):
+    """
+    The smooth max-divergence of ``p`` from ``q``.
+
+    Parameters
+    ----------
+    p : array_like
+        The first pmf.
+    q : array_like
+        The second pmf, over the same outcomes as ``p``.
+    epsilon : float
+        The largest allowed purified distance from ``p``, in [0, 1].
+
+    Returns
+    -------
+    dmax : float
+        The divergence in bits.
+
+    Raises
+    ------
+    ditException
+        If ``epsilon`` is not in [0, 1].
+    """
+    _validate_epsilon(epsilon)
+    p, q, ratios = _sorted_by_ratio(np.asarray(p, dtype=float), np.asarray(q, dtype=float))
+    if epsilon == 0:
+        return float(np.log2(ratios[0]))
+    if epsilon == 1:
+        return -np.inf
+    # The smoothed distribution must vanish where q does, so the mass of p
+    # there must lie within the smoothing.
+    blocked = int(np.count_nonzero(q == 0))
+    lost = p[:blocked].sum()
+    if blocked == len(p) or lost > epsilon**2:
+        return np.inf
+    # For F the fidelity to p of a smoothed distribution of total mass 1,
+    # Lagrange's identity writes 1 - F**2 as a sum of nonnegative terms. Over
+    # the atoms that q can produce, by decreasing ratio, ``spread[i]`` is that
+    # sum when the smoothed distribution is proportional to q on the atoms up
+    # to i: the lost mass plus the q-weighted squared deviations of
+    # x = sqrt(p / q) from their mean, accumulated by Welford's updates.
+    w, x = q[blocked:], np.sqrt(ratios[blocked:])
+    mass_q, head_b = np.cumsum(w), np.cumsum(w * x)
+    mean = head_b / mass_q
+    previous = np.concatenate((x[:1], mean[:-1]))
+    spread = lost + np.cumsum(w * (x - previous) * (x - mean))
+    if spread[-1] <= epsilon**2:
+        # The mass constraint is slack: the smoothed distribution is c q.
+        return float(np.log2((1 - epsilon**2) / head_b[-1] ** 2))
+    # Otherwise the best smoothed distribution at the bound c is min(c q, t p),
+    # of total mass 1: it caps the atoms with the largest ratios at c q.
+    # ``deficits[i]`` is 1 - F**2 when the atoms up to i are capped and the cap
+    # reaches the next atom; it grows with i.
+    tail_p = np.cumsum(p[::-1])[::-1][blocked + 1 :]
+    head_q, head_mean, head_spread = mass_q[:-1], mean[:-1], spread[:-1]
+    deficits = head_spread + tail_p * head_q * (head_mean - x[1:]) ** 2 / (x[1:] ** 2 * head_q + tail_p)
+    crossed = np.flatnonzero(deficits > epsilon**2)
+    # Without a crossing, only rounding separates the last cap from the slack.
+    i = crossed[0] if crossed.size else len(deficits) - 1
+    # With the atoms up to i capped, the fidelity sqrt(c) B + sqrt((1 - c Q) a)
+    # reaches sqrt(1 - epsilon**2) at the smaller root of a quadratic in
+    # sqrt(c), whose discriminant is a Q (epsilon**2 - spread).
+    a, mass, b = tail_p[i], head_q[i], head_b[i]
+    excess = p[: blocked + i + 1].sum() - epsilon**2
+    root_c = excess / (np.sqrt(1 - epsilon**2) * b + np.sqrt(max(a * mass * (epsilon**2 - head_spread[i]), 0.0)))
+    return float(2 * np.log2(root_c))
+
+
+@unitful
+def smooth_max_divergence(dist1, dist2, epsilon, rvs=None):
+    """
+    The smooth max-divergence of `dist1` from `dist2`.
+
+    The max-divergence :cite:`datta2009min` of a subnormalized distribution
+    :math:`\\tilde{P}` from :math:`Q` is
+    :math:`D_{\\max}(\\tilde{P} \\| Q) = \\log_2 \\min\\{c : \\tilde{p} \\leq c q\\}`.
+    The smooth max-divergence minimizes it over the subnormalized
+    distributions within purified distance :math:`\\epsilon` of :math:`P`
+    :cite:`tomamichel2016quantum`:
+
+    .. math::
+
+        D_{\\max}^\\epsilon(P \\| Q) = \\min \\left\\{ D_{\\max}(\\tilde{P} \\| Q) :
+            \\tilde{p} \\geq 0,\\ \\sum_x \\tilde{p}(x) \\leq 1,\\
+            \\sum_x \\sqrt{\\tilde{p}(x) p(x)} \\geq \\sqrt{1 - \\epsilon^2} \\right\\},
+
+    since the purified distance of :math:`\\tilde{P}` from a normalized
+    :math:`P` is :math:`\\sqrt{1 - F^2}`, with the fidelity
+    :math:`F = \\sum_x \\sqrt{\\tilde{p}(x) p(x)}`. For a fixed bound :math:`c`
+    the best :math:`\\tilde{p}` is :math:`\\min(c q, t p)`, which caps the
+    outcomes with the largest likelihood ratios, so the divergence is exact.
+
+    At :math:`\\epsilon = 0` it is the Rényi divergence of order
+    :math:`\\infty`. It decreases with :math:`\\epsilon` and can be negative:
+    :math:`D_{\\max}^\\epsilon(P \\| P) = \\log_2(1 - \\epsilon^2)`. If
+    :math:`E_\\gamma(P \\| Q) = 1 - \\sqrt{1 - \\epsilon^2}`, then
+    :math:`D_{\\max}^\\epsilon(P \\| Q) \\leq \\log_2 \\gamma`, and for every
+    order :math:`\\alpha > 1` :cite:`tomamichel2016quantum`
+
+    .. math::
+
+        D_{\\max}^\\epsilon(P \\| Q) \\leq D_\\alpha(P \\| Q)
+            + \\frac{1}{\\alpha - 1} \\log_2 \\frac{1}{1 - \\sqrt{1 - \\epsilon^2}}.
+
+    For i.i.d. pairs, :math:`D_{\\max}^\\epsilon(P^{\\otimes n} \\|
+    Q^{\\otimes n}) / n` tends to the Kullback-Leibler divergence
+    :math:`D(P \\| Q)` for every :math:`\\epsilon \\in (0, 1)`.
+
+    Parameters
+    ----------
+    dist1 : Distribution
+        The first distribution, :math:`P`.
+    dist2 : Distribution
+        The second distribution, :math:`Q`.
+    epsilon : float
+        The largest allowed purified distance from :math:`P`, in [0, 1].
+    rvs : list, None
+        The indexes of the random variables used to calculate the divergence.
+        If None, then it is calculated over all random variables.
+
+    Returns
+    -------
+    dmax : float
+        The smooth max-divergence. It is infinite when even the nearest
+        subnormalized distributions put mass where :math:`Q` has none, and
+        :math:`-\\infty` at ``epsilon=1``, which allows the zero measure.
+
+    Raises
+    ------
+    ditException
+        Raised if `epsilon` is not in [0, 1], if either `dist1` or `dist2`
+        doesn't have `rvs` or, if `rvs` is None, if `dist2` has an outcome
+        length different than `dist1`.
+
+    Notes
+    -----
+    Conventions differ. Datta :cite:`datta2009min` smooths over the
+    subnormalized distributions with
+    :math:`\\sum_x |\\tilde{p}(x) - p(x)| \\leq \\epsilon`; this follows
+    Tomamichel :cite:`tomamichel2016quantum` in smoothing in purified
+    distance.
+    """
+    p, q = _union_pmfs(dist1, dist2, rvs)
+    return smooth_max_divergence_pmf(p, q, epsilon)
