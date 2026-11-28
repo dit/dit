@@ -19,9 +19,12 @@ from dit.divergences import (
     earth_movers_distance,
     hellinger_distance,
     hellinger_divergence,
+    hockey_stick_divergence,
+    hypothesis_testing_divergence,
     jensen_shannon_divergence,
     kullback_leibler_divergence,
     renyi_divergence,
+    smooth_max_divergence,
     tsallis_divergence,
     variational_distance,
 )
@@ -59,6 +62,8 @@ LOG_PAIRWISE = [
     chernoff_information,
     lambda p, q: renyi_divergence(p, q, 2),
     lambda p, q: renyi_divergence(p, q, np.inf),
+    lambda p, q: hypothesis_testing_divergence(p, q, 0.1),
+    lambda p, q: smooth_max_divergence(p, q, 0.1),
 ]
 
 UNITLESS_PAIRWISE = [
@@ -69,6 +74,7 @@ UNITLESS_PAIRWISE = [
     lambda p, q: tsallis_divergence(p, q, 2),
     lambda p, q: alpha_divergence(p, q, 0.5),
     lambda p, q: hellinger_divergence(p, q, 1),
+    lambda p, q: hockey_stick_divergence(p, q, 0.5),
 ]
 
 LOG_SINGLE = [

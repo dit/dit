@@ -50,6 +50,11 @@ from .maximal_cross_entropy import (
 from .maximum_correlation import (
     maximum_correlation,
 )
+from .one_shot_divergences import (
+    hockey_stick_divergence,
+    hypothesis_testing_divergence,
+    smooth_max_divergence,
+)
 from .variational_distance import (
     bhattacharyya_angle,
     bhattacharyya_coefficient,
