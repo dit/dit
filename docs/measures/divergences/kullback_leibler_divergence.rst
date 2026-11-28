@@ -57,6 +57,109 @@ with equality if and only if :math:`p = q`. This makes it a `premetric
 <http://en.wikipedia.org/wiki/Metric_(mathematics)#Premetrics>`_.
 
 
+Axiomatic Characterization
+==========================
+
+Up to its units, the Kullback-Leibler divergence is the only divergence with
+four natural properties. Let :math:`D` assign a value in :math:`[0, \infty]`
+to each pair of distributions on a common finite alphabet, and ask that it be
+
+1. *monotone*: processing both distributions by the same channel :math:`T`
+   cannot increase it, :math:`D(pT \| qT) \le D(p \| q)`;
+2. *additive* on independent pairs,
+   :math:`D(p_0 \otimes p_1 \| q_0 \otimes q_1) = D(p_0 \| q_0) + D(p_1 \| q_1)`;
+3. *superadditive* against independent references,
+   :math:`D(p_{XY} \| q_X \otimes q_Y) \ge D(p_X \| q_X) + D(p_Y \| q_Y)`;
+4. *lower semicontinuous* in each argument separately.
+
+If :math:`D` is finite and positive on at least one pair, then
+:math:`D(p \| q) = D(\delta \| u) \, \DKL{p || q}`, where
+:math:`\delta = (1, 0)` and :math:`u = (1/2, 1/2)` :cite:`longo2026axioms`.
+The condition excludes three divergences with all four properties: the one
+that is identically zero, the one that is identically infinite, and the one
+that is zero on equal arguments and infinite otherwise. Longo proves the
+theorem for states on arbitrary von Neumann algebras; for matrices, Matsumoto
+:cite:`matsumoto2010reverse` and Wilming, Gallego and Eisert
+:cite:`wilming2017axiomatic` had characterized the relative entropy by related
+axioms. The proof runs through binary hypothesis testing; see
+:doc:`/measures/divergences/one_shot_divergences`.
+
+For the Kullback-Leibler divergence, the superadditivity gap is exactly the
+mutual information, whatever the reference:
+
+.. math::
+
+   \DKL{p_{XY} || q_X \otimes q_Y} = \DKL{p_X || q_X} + \DKL{p_Y || q_Y} + \I{X : Y}
+
+This is the chain rule, which ``crvs`` computes, applied to a product
+reference:
+
+.. ipython::
+
+   In [5]: from dit.shannon import mutual_information
+
+   In [6]: pxy = dit.Distribution(['00', '01', '11'], [1/2, 1/4, 1/4])
+
+   In [7]: ref = q @ q
+
+   @doctest float
+   In [8]: kullback_leibler_divergence(pxy, ref)
+   Out[8]: 0.5
+
+   @doctest float
+   In [9]: kullback_leibler_divergence(pxy, ref, rvs=[0]) + kullback_leibler_divergence(pxy, ref, rvs=[1]) + mutual_information(pxy, [0], [1])
+   Out[9]: 0.5000000000000001
+
+   @doctest float
+   In [10]: kullback_leibler_divergence(pxy, ref, rvs=[0]) + kullback_leibler_divergence(pxy, ref, rvs=[1], crvs=[0])
+   Out[10]: 0.5000000000000001
+
+None of the four properties can be dropped: each divergence below has all of
+them but one.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Divergence
+     - Lacks
+     - Witness
+   * - :py:func:`cross_entropy`
+     - monotonicity
+     - :math:`\xH{\delta || \delta} = 0`, but a channel that outputs a fair
+       coin turns it into :math:`\xH{u || u} = 1`
+   * - :math:`\chi^2`, ``tsallis_divergence(p, q, 2)``
+     - additivity
+     - :math:`\chi^2(p \otimes p \| q \otimes q) = (1 + \chi^2(p \| q))^2 - 1`
+   * - ``renyi_divergence(p, q, alpha)``, for
+       :math:`\alpha \in (0, 1) \cup (1, \infty]`
+     - superadditivity
+     - below
+   * - ``renyi_divergence(p, q, 0)``
+     - lower semicontinuity in :math:`p`
+     - :math:`D_0((1 - 1/k, 1/k) \| u) = 0` for every :math:`k`, but
+       :math:`D_0(\delta \| u) = 1`
+
+For example, two perfectly correlated fair bits, measured against a pair of
+independent and nearly deterministic bits, have a Rényi divergence of order
+1/2 smaller than the sum for their marginals:
+
+.. ipython::
+
+   In [11]: from dit.divergences import renyi_divergence
+
+   In [12]: corr = dit.Distribution(['00', '11'], [1/2, 1/2])
+
+   In [13]: skew = dit.Distribution(['0', '1'], [1/100, 99/100])
+
+   @doctest float
+   In [14]: renyi_divergence(corr, skew @ skew, 1/2)
+   Out[14]: 0.9999999999999998
+
+   @doctest float
+   In [15]: renyi_divergence(corr, skew @ skew, 1/2, rvs=[0]) + renyi_divergence(corr, skew @ skew, 1/2, rvs=[1])
+   Out[15]: 1.476342729015483
+
+
 The Jeffreys Divergence
 =======================
 
@@ -69,11 +172,11 @@ Jeffreys divergence :cite:`jeffreys1946invariant`:
 
 .. ipython::
 
-   In [5]: from dit.divergences import jeffreys_divergence
+   In [16]: from dit.divergences import jeffreys_divergence
 
    @doctest float
-   In [6]: jeffreys_divergence(p, q)
-   Out[6]: 0.39624062518028913
+   In [17]: jeffreys_divergence(p, q)
+   Out[17]: 0.39624062518028913
 
 This is symmetric and still vanishes only when :math:`p = q`, but it is not a
 metric either: it does not obey the triangle inequality. It is also infinite
