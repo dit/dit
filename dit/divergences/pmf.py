@@ -23,6 +23,12 @@ from .maximum_correlation import (
 from .maximum_correlation import (
     maximum_correlation_pmf as maximum_correlation,
 )
+from .one_shot_divergences import (
+    hockey_stick_divergence_pmf as hockey_stick_divergence,
+)
+from .one_shot_divergences import (
+    hypothesis_testing_divergence_pmf as hypothesis_testing_divergence,
+)
 from .variational_distance import (
     bhattacharyya_angle_pmf as bhattacharyya_angle,
 )
@@ -59,6 +65,8 @@ __all__ = (
     "earth_movers_distance",
     "fisher_rao_distance",
     "hellinger_distance",
+    "hockey_stick_divergence",
+    "hypothesis_testing_divergence",
     "matusita_distance",
     "jensen_shannon_divergence",
     "jensen_shannon_divergence2",

@@ -20,6 +20,7 @@ Divergences are measures of comparison between distributions:
    copy_mutual_information
    variational_distance
    generalized_divergences
+   one_shot_divergences
    maximum_correlation
    hypercontractivity_coefficient
 
