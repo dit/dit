@@ -92,16 +92,16 @@ def _emd_linprog(x, y, distances=None):
 
 def earth_movers_distance_pmf(x, y, distances=None):
     """
-    Compute the Earth Mover's Distance between `p` and `q`.
+    Compute the Earth Mover's Distance between `x` and `y`.
 
     Parameters
     ----------
-    p : np.ndarray
+    x : np.ndarray
         The first pmf.
-    q : np.ndarray
+    y : np.ndarray
         The second pmf.
-    distances : np.ndarray, None
-        The cost of moving probability from p[i] to q[j]. If None,
+    distances : np.ndarray, optional
+        The cost of moving probability from x[i] to y[j]. If None,
         the cost is assumed to be i != j.
 
     Returns
