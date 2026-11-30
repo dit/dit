@@ -9,11 +9,13 @@ from dit.channelorder.deficiency import (
     le_cam_deficiency,
     le_cam_distance,
     output_kl_deficiency,
+    shannon_deficiency,
     weighted_input_kl_deficiency,
     weighted_le_cam_deficiency,
     weighted_output_kl_deficiency,
     weighted_output_kl_deficiency_joint,
 )
+from dit.exceptions import ditException
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -58,6 +60,51 @@ class TestLeCamDeficiency:
     def test_constant_channel(self):
         d = le_cam_deficiency(bsc(0.3), constant(2, 2))
         assert d == pytest.approx(0.0, abs=1e-7)
+
+
+class TestShannonDeficiency:
+    def test_zero_for_relabelings(self):
+        W = np.random.default_rng(0).dirichlet(np.ones(3), size=3)
+        assert shannon_deficiency(W, W) == pytest.approx(0.0, abs=1e-7)
+        assert shannon_deficiency(W, W[[2, 0, 1]][:, [1, 2, 0]]) == pytest.approx(0.0, abs=1e-7)
+
+    def test_z_channel_swap(self):
+        # Swapping the inputs of a Z channel is a Shannon equivalence, but
+        # not a Blackwell one.
+        z = np.array([[1.0, 0.0], [0.5, 0.5]])
+        assert shannon_deficiency(z, z[::-1]) == pytest.approx(0.0, abs=1e-7)
+        assert le_cam_deficiency(z, z[::-1]) == pytest.approx(1 / 6, abs=1e-7)
+
+    def test_bec_bsc(self):
+        # Any binary-input channel included in a BEC is degraded from it, so
+        # the two deficiencies agree: max(0, eps/2 - p).
+        assert shannon_deficiency(bec(0.3), bsc(0.11)) == pytest.approx(0.04, abs=1e-7)
+        assert le_cam_deficiency(bec(0.3), bsc(0.11)) == pytest.approx(0.04, abs=1e-7)
+
+    def test_constant_first_channel(self):
+        # Raginsky 2011: for a constant first channel the Shannon and Le Cam
+        # deficiencies agree, inf_Q max_x TV(Q, kappa_x) (1 - 1/n here).
+        assert shannon_deficiency(constant(2, 2), identity(2)) == pytest.approx(0.5, abs=1e-7)
+        assert le_cam_deficiency(constant(2, 2), identity(2)) == pytest.approx(0.5, abs=1e-7)
+        assert shannon_deficiency(constant(2, 2), identity(3)) == pytest.approx(2 / 3, abs=1e-7)
+
+    def test_different_alphabets_included(self):
+        assert shannon_deficiency(bsc(0.2), constant(3, 2)) == pytest.approx(0.0, abs=1e-7)
+        assert shannon_deficiency(identity(3), bsc(0.2)) == pytest.approx(0.0, abs=1e-7)
+
+    @pytest.mark.parametrize("seed", range(4))
+    def test_at_most_le_cam(self, seed):
+        rng = np.random.default_rng(seed)
+        mu = rng.dirichlet(np.ones(3), size=3)
+        kappa = rng.dirichlet(np.ones(2), size=3)
+        assert shannon_deficiency(mu, kappa) <= le_cam_deficiency(mu, kappa) + 1e-7
+
+    def test_max_vars(self):
+        rng = np.random.default_rng(0)
+        mu = rng.dirichlet(np.ones(5), size=5)
+        kappa = rng.dirichlet(np.ones(5), size=5)
+        with pytest.raises(ditException, match="max_vars"):
+            shannon_deficiency(mu, kappa)
 
 
 class TestLeCamDistance:

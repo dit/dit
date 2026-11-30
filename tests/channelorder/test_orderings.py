@@ -7,15 +7,20 @@ information-theoretic constructions.
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from dit.channelorder.orderings import (
+    _is_c_symmetric,
     blackwell_order_joint,
+    is_essentially_less_noisy,
+    is_essentially_more_capable,
     is_input_degraded,
     is_less_noisy,
     is_more_capable,
     is_output_degraded,
     is_shannon_included,
 )
+from dit.exceptions import ditException
 
 # ── Helper channel constructors ────────────────────────────────────────────
 
@@ -163,6 +168,136 @@ class TestLessNoisy:
     def test_output_degraded_implies_less_noisy(self):
         # BSC(0.1) >= BSC(0.26) in Blackwell, so also less noisy
         assert is_less_noisy(bsc(0.1), bsc(0.26))
+
+
+# ── Essentially less noisy and essentially more capable orders ────────────
+
+
+def h(p):
+    """Binary entropy in bits."""
+    return -p * np.log2(p) - (1 - p) * np.log2(1 - p)
+
+
+def nair_example():
+    """
+    Claim 2(vi) of Nair 2010: four inputs; the first channel is clean on
+    inputs {0, 1} and useless on {2, 3}, the second is BSC(0.1) on {0, 1} and
+    BSC(0.4) on {2, 3}.  The uniform distribution on {0, 1} is a sufficient
+    class.
+    """
+    y1 = np.array([[1.0, 0.0], [0.0, 1.0], [0.5, 0.5], [0.5, 0.5]])
+    y2 = np.array([[0.9, 0.1], [0.1, 0.9], [0.6, 0.4], [0.4, 0.6]])
+    return y1, y2, [[0.5, 0.5, 0.0, 0.0]]
+
+
+def biso_mixture(a=0.4, p1=0.05, p2=0.3):
+    """Binary-input output-symmetric channel: BSC(p1) w.p. a, else BSC(p2), with the component revealed."""
+    return np.array(
+        [
+            [a * (1 - p1), a * p1, (1 - a) * (1 - p2), (1 - a) * p2],
+            [a * p1, a * (1 - p1), (1 - a) * p2, (1 - a) * (1 - p2)],
+        ]
+    )
+
+
+class TestCSymmetric:
+    def test_symmetric_channels(self):
+        assert _is_c_symmetric(bsc(0.2))
+        assert _is_c_symmetric(bec(0.3))
+        assert _is_c_symmetric(biso_mixture())
+        assert _is_c_symmetric(0.8 * np.eye(3) + 0.1 * (1 - np.eye(3)))
+
+    def test_asymmetric_channels(self):
+        assert not _is_c_symmetric(np.array([[1.0, 0.0], [0.5, 0.5]]))
+        assert not _is_c_symmetric(nair_example()[0])
+
+
+class TestEssentiallyLessNoisy:
+    def test_bsc_bec(self):
+        # Claim 4 in Nair 2010: BSC(p) is essentially less noisy than BEC(e)
+        # iff e >= h(p); h(0.11) is about 0.4999.
+        assert is_essentially_less_noisy(bsc(0.11), bec(0.6))
+        assert not is_essentially_less_noisy(bsc(0.11), bec(0.45))
+
+    def test_less_noisy_implies_essentially_less_noisy(self):
+        # 2p < 0.3 <= 4p(1 - p): BEC(0.3) is less noisy than BSC(0.11).
+        assert is_less_noisy(bec(0.3), bsc(0.11))
+        assert is_essentially_less_noisy(bec(0.3), bsc(0.11))
+
+    def test_more_capable_does_not_imply(self):
+        # Claim 2(v) in Nair 2010.
+        assert is_more_capable(bec(0.5), bsc(0.1101))
+        assert not is_essentially_less_noisy(bec(0.5), bsc(0.1101))
+
+    def test_does_not_imply_more_capable(self):
+        # Claim 2(iii) in Nair 2010.
+        assert is_essentially_less_noisy(bsc(0.11), bec(0.6))
+        assert not is_more_capable(bsc(0.11), bec(0.6))
+
+    def test_equal_capacity_biso(self):
+        # Geng et al. 2013: with a common capacity, BEC >=mc F >=mc BSC, and
+        # mu >=mc kappa iff kappa is essentially less noisy than mu.
+        mix = biso_mixture()
+        capacity = 0.4 * (1 - h(0.05)) + 0.6 * (1 - h(0.3))
+        p = brentq(lambda q: 1 - h(q) - capacity, 1e-9, 0.5, xtol=1e-15)
+        sym, era = bsc(p), bec(1 - capacity)
+        assert is_more_capable(era, mix)
+        assert is_more_capable(mix, sym)
+        assert is_essentially_less_noisy(sym, mix)
+        assert is_essentially_less_noisy(mix, era)
+        assert not is_essentially_less_noisy(era, mix)
+        assert not is_essentially_less_noisy(mix, sym)
+
+    def test_explicit_class(self):
+        y1, y2, cls = nair_example()
+        assert is_essentially_less_noisy(y1, y2, sufficient_class=cls)
+        assert not is_essentially_less_noisy(y1, y2, sufficient_class=[[0, 0, 0.5, 0.5]])
+
+    def test_point_mass_class(self):
+        assert is_essentially_less_noisy(bsc(0.4), bsc(0.1), sufficient_class=[1.0, 0.0])
+
+    def test_requires_class_without_c_symmetry(self):
+        y1, y2, _ = nair_example()
+        with pytest.raises(ditException, match="sufficient class"):
+            is_essentially_less_noisy(y1, y2)
+
+    @pytest.mark.parametrize(
+        "cls", [[[0.5, 0.6]], [[1.5, -0.5]], [[0.5, 0.25, 0.25]], [[np.nan, 1.0]], np.empty((0, 2))]
+    )
+    def test_invalid_class(self, cls):
+        with pytest.raises(ditException, match="sufficient_class"):
+            is_essentially_less_noisy(bsc(0.1), bsc(0.2), sufficient_class=cls)
+
+    def test_mismatched_inputs(self):
+        with pytest.raises(ditException, match="input alphabet"):
+            is_essentially_less_noisy(bsc(0.1), np.full((3, 2), 0.5), sufficient_class=[[0.5, 0.5]])
+
+
+class TestEssentiallyMoreCapable:
+    def test_bsc_bec(self):
+        # For binary inputs essentially more capable is more capable.
+        assert is_essentially_more_capable(bec(0.45), bsc(0.11))
+        assert not is_essentially_more_capable(bec(0.55), bsc(0.11))
+
+    def test_more_capable_without_essentially_less_noisy(self):
+        # Claim 2(v) in Nair 2010.
+        assert is_essentially_more_capable(bec(0.5), bsc(0.1101))
+
+    def test_essentially_less_noisy_does_not_imply(self):
+        # Claim 2(iv) in Nair 2010.
+        assert not is_essentially_more_capable(bsc(0.11), bec(0.6))
+
+    def test_does_not_imply_more_capable(self):
+        # Claim 2(vi) in Nair 2010.
+        y1, y2, cls = nair_example()
+        assert is_essentially_more_capable(y1, y2, sufficient_class=cls)
+        assert not is_more_capable(y1, y2)
+        assert not is_essentially_more_capable(y1, y2, sufficient_class=np.full((1, 4), 0.25))
+
+    def test_requires_class_without_c_symmetry(self):
+        y1, y2, _ = nair_example()
+        with pytest.raises(ditException, match="sufficient class"):
+            is_essentially_more_capable(y1, y2)
 
 
 # ── Shannon inclusion ─────────────────────────────────────────────────────

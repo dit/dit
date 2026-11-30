@@ -12,9 +12,11 @@ from hypothesis import assume, given, settings
 from dit.channelorder.deficiency import (
     le_cam_deficiency,
     le_cam_distance,
+    shannon_deficiency,
     weighted_le_cam_deficiency,
     weighted_output_kl_deficiency,
 )
+from dit.channelorder.erasure import erasure_threshold, kl_contraction_coefficient
 from dit.channelorder.orderings import (
     is_less_noisy,
     is_more_capable,
@@ -200,3 +202,47 @@ def test_markov_chain_output_degraded(dist):
     dims = list(dist.dims)
     kappa, mu, pi_s = channels_from_joint(dist, [dims[0]], [dims[2]], [dims[1]])
     assert is_output_degraded(mu, kappa)
+
+
+# ── Shannon deficiency ─────────────────────────────────────────────────────
+
+
+@given(pair=channel_pairs(input_size=(2, 3), output_y_size=(2, 3), output_z_size=(2, 3)))
+@settings(max_examples=20)
+def test_shannon_deficiency_at_most_le_cam(pair):
+    """With a common input alphabet, delta_S <= delta (Raginsky 2011)."""
+    mu, kappa = pair
+    assert shannon_deficiency(mu, kappa) <= le_cam_deficiency(mu, kappa) + epsilon
+
+
+@given(pair=degraded_channel_pairs(input_size=(2, 3), output_z_size=(2, 3), output_y_size=(2, 3)))
+@settings(max_examples=20)
+def test_shannon_deficiency_zero_when_degraded(pair):
+    """Output-degraded => Shannon-included => zero Shannon deficiency."""
+    mu, kappa = pair
+    assert shannon_deficiency(mu, kappa) < epsilon
+
+
+# ── Erasure thresholds ─────────────────────────────────────────────────────
+
+
+@given(pair=channel_pairs(input_size=(2, 3), output_y_size=(2, 3), output_z_size=2))
+@settings(max_examples=15)
+def test_erasure_thresholds_ordered(pair):
+    """Degraded => less noisy => more capable, so the thresholds increase."""
+    _, kappa = pair
+    degraded, less_noisy, more_capable = (
+        erasure_threshold(kappa, order) for order in ("degraded", "less noisy", "more capable")
+    )
+    assert degraded <= less_noisy + epsilon
+    assert less_noisy <= more_capable + epsilon
+
+
+@given(pair=channel_pairs(input_size=(2, 3), output_y_size=(2, 3), output_z_size=2))
+@settings(max_examples=15)
+def test_kl_contraction_at_most_dobrushin(pair):
+    """eta_KL is at most Dobrushin's coefficient, the largest TV between rows."""
+    _, kappa = pair
+    n = kappa.shape[0]
+    dobrushin = max(0.5 * np.abs(kappa[i] - kappa[j]).sum() for i in range(n) for j in range(n))
+    assert kl_contraction_coefficient(kappa) <= dobrushin + epsilon
