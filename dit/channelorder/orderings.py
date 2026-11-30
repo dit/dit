@@ -1,6 +1,7 @@
 """
 Channel preorder checks: Blackwell (output-degraded), input-degraded,
-less noisy, more capable, and Shannon inclusion.
+less noisy, more capable, essentially less noisy, essentially more capable,
+and Shannon inclusion.
 
 All public functions return ``bool``.  They accept channel matrices
 (2-D ndarrays, rows = inputs, columns = outputs) or any format accepted
@@ -18,16 +19,28 @@ References
        channels." Inf. Control 1, 390–397, 1958.
 .. [5] Banerjee, P. K. "Unique Information Through the Lens of Channel
        Ordering." Entropy 27, 29, 2025.
+.. [6] Nair, C. "Capacity Regions of Two New Classes of Two-Receiver
+       Broadcast Channels." IEEE Trans. Inf. Theory 56, 4207–4214, 2010.
+.. [7] Geng, Y., Nair, C., Shamai (Shitz), S. and Wang, Z. V. "On Broadcast
+       Channels With Binary Inputs and Symmetric Outputs." IEEE Trans. Inf.
+       Theory 59, 6980–6989, 2013.
+.. [8] Kim, H., Nachman, B. and El Gamal, A. "Superposition Coding Is Almost
+       Always Optimal for the Poisson Broadcast Channel." IEEE Trans. Inf.
+       Theory 62, 1782–1794, 2016.
 """
 
 import numpy as np
 from scipy.optimize import linprog, minimize
 
+from ..exceptions import ditException
 from ._utils import channel_matrix, channels_from_joint
+from .deficiency import _shannon_deficiency_lp, _shannon_lp_size
 
 __all__ = (
     "blackwell_order_joint",
     "is_blackwell_sufficient",
+    "is_essentially_less_noisy",
+    "is_essentially_more_capable",
     "is_input_degraded",
     "is_less_noisy",
     "is_more_capable",
@@ -416,10 +429,240 @@ def is_less_noisy(mu, kappa, atol=1e-6):
     return best_gap <= atol
 
 
+# ── Essentially less noisy and essentially more capable orders ────────────
+
+
+def _same_columns(a, b, atol):
+    """Whether the columns of ``b`` are a permutation of the columns of ``a``."""
+    unused = list(range(b.shape[1]))
+    for col in a.T:
+        match = next((k for k in unused if np.allclose(col, b[:, k], rtol=0.0, atol=atol)), None)
+        if match is None:
+            return False
+        unused.remove(match)
+    return True
+
+
+def _is_c_symmetric(channel, atol=1e-9):
+    """
+    Whether ``channel`` is c-symmetric (Definition 4 in [6]): shifting the
+    inputs cyclically by any amount permutes the outputs.
+    """
+    n_s = channel.shape[0]
+    return all(_same_columns(channel, np.roll(channel, -j, axis=0), atol) for j in range(1, n_s))
+
+
+def _sufficient_class(mu, kappa, sufficient_class):
+    """
+    Validate ``sufficient_class`` as rows of input distributions, or supply
+    the uniform distribution when both channels are c-symmetric (Lemma 1
+    in [6]).
+    """
+    n_s = mu.shape[0]
+    if kappa.shape[0] != n_s:
+        raise ditException("Channels must share the same input alphabet")
+    if sufficient_class is None:
+        if not (_is_c_symmetric(mu) and _is_c_symmetric(kappa)):
+            raise ditException(
+                "Pass a sufficient class of input distributions: the uniform "
+                "distribution is only known to be one when both channels are "
+                "c-symmetric"
+            )
+        return np.full((1, n_s), 1.0 / n_s)
+    cls = np.atleast_2d(np.asarray(sufficient_class, dtype=float))
+    if (
+        cls.ndim != 2
+        or cls.shape[0] == 0
+        or cls.shape[1] != n_s
+        or not np.all(np.isfinite(cls))
+        or np.any(cls < 0)
+        or not np.allclose(cls.sum(axis=1), 1.0, rtol=0.0, atol=1e-9)
+    ):
+        raise ditException(f"sufficient_class must hold one or more distributions over the {n_s} inputs, one per row")
+    return cls
+
+
+def _mi_joint(joint):
+    """Mutual information (nats) between the row and column of a joint pmf."""
+    p_row = joint.sum(axis=1, keepdims=True)
+    p_col = joint.sum(axis=0, keepdims=True)
+    mask = joint > 0
+    # Logs of each factor rather than of joint / (p_row p_col), whose
+    # denominator can underflow; both marginals are >= joint > 0 on the mask.
+    log_ratio = (
+        np.log(joint[mask])
+        - np.log(np.broadcast_to(p_row, joint.shape)[mask])
+        - np.log(np.broadcast_to(p_col, joint.shape)[mask])
+    )
+    return float(np.sum(joint[mask] * log_ratio))
+
+
+def _max_auxiliary_gap(pi_s, mu, kappa, niter):
+    """
+    Maximize ``I(U;Y) - I(U;Z)`` over channels ``P(U|S)`` with the input
+    distribution fixed at ``pi_s``.
+
+    Only inputs in the support of ``pi_s`` matter, and ``|U|`` equal to the
+    support size suffices by Caratheodory's theorem.
+    """
+    support = pi_s > 0
+    p_s = pi_s[support] / pi_s[support].sum()
+    mu_s = mu[support]
+    kappa_s = kappa[support]
+    n = len(p_s)
+    if n < 2:
+        return 0.0
+
+    def neg_gap(params):
+        logits = params.reshape(n, n)
+        p_u_given_s = np.exp(logits - logits.max(axis=1, keepdims=True))
+        p_u_given_s /= p_u_given_s.sum(axis=1, keepdims=True)
+        p_us = (p_s[:, None] * p_u_given_s).T
+        return -(_mi_joint(p_us @ kappa_s) - _mi_joint(p_us @ mu_s))
+
+    rng = np.random.default_rng(0)
+    starts = [10.0 * np.eye(n)] + [2.0 * rng.standard_normal((n, n)) for _ in range(niter)]
+    best = 0.0
+    for x0 in starts:
+        res = minimize(neg_gap, x0.ravel(), method="L-BFGS-B", options={"maxiter": 500})
+        best = max(best, -res.fun)
+    return best
+
+
+def is_essentially_less_noisy(mu, kappa, sufficient_class=None, atol=1e-6, niter=None):
+    """
+    Check whether ``mu`` is essentially less noisy than ``kappa``.
+
+    ``mu`` is essentially less noisy than ``kappa`` if, for some sufficient
+    class of input distributions, ``I(U;Z) >= I(U;Y)`` for every
+    ``U-S-YZ`` whose input distribution ``P(S)`` is in the class
+    (Definition 2 in [6]).  A class is *sufficient* for the broadcast
+    channel with components ``mu`` and ``kappa`` when, for every
+    ``(U, V, S)``, some ``(U', V', S')`` with ``P(S')`` in the class does at
+    least as well on each of ``I(U;Y)``, ``I(V;Y)``, ``I(S;Y|U)``,
+    ``I(S;Y|V)`` and ``I(S;Y)``, and on the same terms with ``Z`` for ``Y``
+    (Definition 1 in [6]).  The order is what superposition coding needs:
+    less noisy implies essentially less noisy, but essentially less noisy
+    implies neither more capable nor essentially more capable (Claim 2 in
+    [6]).
+
+    Parameters
+    ----------
+    mu : array_like
+        Channel ``P(Z|S)``.
+    kappa : array_like
+        Channel ``P(Y|S)``.
+    sufficient_class : array_like, optional
+        Input distributions forming a sufficient class, one per row.
+        Sufficiency is not checked.  If omitted, both channels must be
+        c-symmetric (shifting the inputs cyclically permutes the outputs,
+        as for binary symmetric and binary erasure channels), and the
+        uniform distribution, which is then a sufficient class (Lemma 1 in
+        [6]), is used.
+    atol : float
+        Tolerance: the order holds if max ``I(U;Y)-I(U;Z)`` <= atol
+        (default ``1e-6``; see :func:`is_more_capable`).
+    niter : int, optional
+        Number of random restarts per input distribution.  Defaults to
+        ``10``.
+
+    Returns
+    -------
+    bool
+
+    Raises
+    ------
+    ditException
+        If the channels have different input alphabets, if
+        ``sufficient_class`` is not a set of input distributions, or if it
+        is omitted and the channels are not both c-symmetric.
+
+    Notes
+    -----
+    For each distribution in the class, ``I(U;Y) - I(U;Z)`` is maximized
+    over ``P(U|S)`` by multistart search.  As with :func:`is_less_noisy`,
+    ``False`` is reliable (a violating ``U`` was found) while ``True``
+    means that none was found.
+
+    A ``False`` holds only for the class tested.  Every sufficient class
+    contains any input distribution that uniquely achieves the capacity of
+    either channel, so for a nontrivial binary symmetric channel paired
+    with a binary erasure channel the default test settles the order:
+    ``BSC(p)`` is essentially less noisy than ``BEC(e)`` exactly when
+    ``e >= h(p)`` (Claim 4 in [6]).  More generally, among binary-input
+    output-symmetric channels with a common capacity, ``mu`` is more capable
+    than ``kappa`` exactly when ``kappa`` is essentially less noisy than
+    ``mu`` [7].
+    """
+    mu = channel_matrix(mu)
+    kappa = channel_matrix(kappa)
+    cls = _sufficient_class(mu, kappa, sufficient_class)
+    niter = 10 if niter is None else niter
+    return all(_max_auxiliary_gap(pi_s, mu, kappa, niter) <= atol for pi_s in cls)
+
+
+def is_essentially_more_capable(mu, kappa, sufficient_class=None, atol=1e-6):
+    """
+    Check whether ``mu`` is essentially more capable than ``kappa``.
+
+    ``mu`` is essentially more capable than ``kappa`` if, for some
+    sufficient class of input distributions (see
+    :func:`is_essentially_less_noisy`), ``I(S;Z|U) >= I(S;Y|U)`` for every
+    ``U-S-YZ`` whose input distribution ``P(S)`` is in the class
+    (Definition 3 in [6]).  More capable implies essentially more capable
+    but not conversely, and essentially more capable does not imply
+    essentially less noisy (Claim 2 in [6]).
+
+    Parameters
+    ----------
+    mu : array_like
+        Channel ``P(Z|S)``.
+    kappa : array_like
+        Channel ``P(Y|S)``.
+    sufficient_class : array_like, optional
+        Input distributions forming a sufficient class, one per row, as in
+        :func:`is_essentially_less_noisy`.  Sufficiency is not checked.
+        Defaults to the uniform distribution when both channels are
+        c-symmetric.
+    atol : float
+        Tolerance passed to :func:`is_more_capable`.
+
+    Returns
+    -------
+    bool
+
+    Raises
+    ------
+    ditException
+        As for :func:`is_essentially_less_noisy`.
+
+    Notes
+    -----
+    For a fixed input distribution, the condition holds for every ``U``
+    exactly when ``mu`` is more capable than ``kappa`` on the inputs in its
+    support: the components ``P(S|U=u)`` are supported there, and any
+    distribution on those inputs is one component of a decomposition whose
+    other components are point masses, for which both sides vanish.  The
+    check therefore runs :func:`is_more_capable` on each support in the
+    class.  A class containing a distribution of full support, such as the
+    default uniform distribution, makes the order coincide with more
+    capable; Kim, Nachman and El Gamal note that this is always the case
+    for binary inputs [8].
+    """
+    mu = channel_matrix(mu)
+    kappa = channel_matrix(kappa)
+    cls = _sufficient_class(mu, kappa, sufficient_class)
+    supports = {tuple(np.flatnonzero(pi_s > 0)) for pi_s in cls}
+    return all(
+        len(support) < 2 or is_more_capable(mu[list(support)], kappa[list(support)], atol=atol)
+        for support in sorted(supports)
+    )
+
+
 # ── Shannon inclusion order ────────────────────────────────────────────────
 
 
-def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
+def is_shannon_included(mu, kappa, atol=1e-8, niter=None, max_vars=20_000):
     """
     Check whether ``mu`` includes ``kappa`` in the Shannon sense.
 
@@ -436,9 +679,16 @@ def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
     kappa : array_like
         Channel ``P(Y|S')``, shape ``(|S'|, |Y|)``.
     atol : float
-        Residual threshold below which the inclusion is declared.
+        Threshold below which the inclusion is declared: on the Shannon
+        deficiency when it is computed exactly, and on the squared residual
+        of the heuristic search otherwise.
     niter : int, optional
-        Number of random restarts. Defaults to ``20``.
+        Number of random restarts of the heuristic search. Defaults to
+        ``20``.
+    max_vars : int
+        Largest Shannon deficiency linear program to solve exactly (see
+        :func:`~dit.channelorder.shannon_deficiency`); larger pairs of
+        channels use the heuristic search.
 
     Returns
     -------
@@ -446,7 +696,12 @@ def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
 
     Notes
     -----
-    This is a **heuristic** non-convex check.  ``True`` is reliable, but
+    When the linear program behind
+    :func:`~dit.channelorder.shannon_deficiency` has at most ``max_vars``
+    mixture variables, as it does for any two channels with at most four
+    inputs and four outputs, the inclusion is decided exactly: it holds iff
+    the Shannon deficiency is at most ``atol``.  Larger channels fall back to
+    a **heuristic** non-convex search, for which ``True`` is reliable but
     ``False`` may be a false negative.
 
     When ``|S'| == |S|``, the Blackwell order implies Shannon inclusion,
@@ -463,6 +718,10 @@ def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
     # Fast path: if same input alphabet, Blackwell order is sufficient
     if n_sp == n_s and is_output_degraded(mu, kappa, atol=atol):
         return True
+
+    size, _ = _shannon_lp_size(mu, kappa)
+    if size <= max_vars:
+        return _shannon_deficiency_lp(mu, kappa) <= atol
 
     # By Caratheodory, k <= n_sp * n_z * n_s * n_y + 1
     k = min(n_sp * n_z * n_s * n_y + 1, 30)  # cap for tractability

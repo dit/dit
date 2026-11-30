@@ -1,8 +1,9 @@
 """
-Le Cam deficiencies and KL deficiencies between channels.
+Le Cam, Shannon and KL deficiencies between channels.
 
 These quantities measure how far two channels are from being
-comparable in the Blackwell (output-degraded) or input-degraded orders.
+comparable in the Blackwell (output-degraded), Shannon inclusion, or
+input-degraded orders.
 
 References
 ----------
@@ -15,15 +16,20 @@ References
        Ordering." Entropy 27, 29, 2025.
 """
 
+from itertools import product
+
 import numpy as np
+from scipy import sparse
 from scipy.optimize import linprog, minimize
 
+from ..exceptions import ditException
 from ._utils import channel_matrix, channels_from_joint
 
 __all__ = (
     "le_cam_deficiency",
     "le_cam_distance",
     "output_kl_deficiency",
+    "shannon_deficiency",
     "weighted_input_kl_deficiency",
     "weighted_le_cam_deficiency",
     "weighted_output_kl_deficiency",
@@ -240,6 +246,171 @@ def le_cam_distance(mu, kappa):
     float
     """
     return max(le_cam_deficiency(mu, kappa), le_cam_deficiency(kappa, mu))
+
+
+# ── Shannon deficiency ─────────────────────────────────────────────────────
+
+
+def _shannon_lp_size(mu, kappa):
+    """
+    Number of mixture variables in the Shannon deficiency LP: one block per
+    deterministic pre-processing (``|S|^|S'|`` blocks with a free
+    post-processing) or per deterministic post-processing (``|Y|^|Z|``
+    blocks with a free pre-processing), whichever is smaller.
+    """
+    n_s, n_z = mu.shape
+    n_sp, n_y = kappa.shape
+    size_pre = n_s**n_sp * (n_z * n_y + 1)
+    size_post = n_y**n_z * (n_sp * n_s + 1)
+    return min(size_pre, size_post), size_pre <= size_post
+
+
+def _shannon_deficiency_lp(mu, kappa):
+    """
+    Solve the Shannon deficiency LP for channel matrices ``mu`` and ``kappa``.
+
+    A mixture of pre-/post-processing pairs can take one factor of each pair
+    deterministic, and the other then enters linearly.  Each block ``b`` has
+    a free stochastic factor scaled by its mixture weight ``g_b``, written
+    as a nonnegative matrix whose rows sum to ``g_b``, so the mixture
+    ``sum_b C_b x_b`` is linear in the stacked variables.
+    """
+    n_s, n_z = mu.shape
+    n_sp, n_y = kappa.shape
+    _, enumerate_pre = _shannon_lp_size(mu, kappa)
+
+    if enumerate_pre:
+        # Block t: kappa_hat = mu[t] @ M with mu[t] the rows t(s'), M (n_z, n_y).
+        coefs = [sparse.kron(mu[list(t)], sparse.eye(n_y)) for t in product(range(n_s), repeat=n_sp)]
+        sums = sparse.kron(sparse.eye(n_z), np.ones((1, n_y)))
+    else:
+        # Block f: kappa_hat = N @ (mu merged by f), with N (n_sp, n_s).
+        eye_y = np.eye(n_y)
+        coefs = [sparse.kron(sparse.eye(n_sp), (mu @ eye_y[list(f)]).T) for f in product(range(n_y), repeat=n_z)]
+        sums = sparse.kron(sparse.eye(n_sp), np.ones((1, n_s)))
+
+    n_blocks = len(coefs)
+    n_free = coefs[0].shape[1]
+    n_rows = sums.shape[0]
+    n_t = n_sp * n_y
+    n_mix = n_blocks * n_free
+    idx_eps = n_mix + n_blocks
+    n_vars = idx_eps + 1 + n_t
+
+    # Variables: [x_1, ..., x_B, g_1, ..., g_B, epsilon, t(s', y)].
+    c = np.zeros(n_vars)
+    c[idx_eps] = 1.0
+
+    mix = sparse.hstack(coefs)
+    zeros_g = sparse.csr_matrix((n_t, n_blocks + 1))
+    eye_t = sparse.eye(n_t)
+    tv_rows = sparse.hstack(
+        [
+            sparse.csr_matrix((n_sp, n_mix + n_blocks)),
+            -np.ones((n_sp, 1)),
+            sparse.kron(sparse.eye(n_sp), 0.5 * np.ones((1, n_y))),
+        ]
+    )
+    A_ub = sparse.vstack(
+        [
+            sparse.hstack([mix, zeros_g, -eye_t]),  # mixture - kappa <= t
+            sparse.hstack([-mix, zeros_g, -eye_t]),  # kappa - mixture <= t
+            tv_rows,  # 0.5 * sum_y t(s', y) <= epsilon
+        ]
+    ).tocsr()
+    b_ub = np.concatenate([kappa.ravel(), -kappa.ravel(), np.zeros(n_sp)])
+
+    A_eq = sparse.vstack(
+        [
+            sparse.hstack(
+                [
+                    sparse.block_diag([sums] * n_blocks),
+                    sparse.kron(sparse.eye(n_blocks), -np.ones((n_rows, 1))),
+                    sparse.csr_matrix((n_blocks * n_rows, 1 + n_t)),
+                ]
+            ),
+            sparse.hstack(
+                [
+                    sparse.csr_matrix((1, n_mix)),
+                    np.ones((1, n_blocks)),
+                    sparse.csr_matrix((1, 1 + n_t)),
+                ]
+            ),
+        ]
+    ).tocsr()
+    b_eq = np.zeros(A_eq.shape[0])
+    b_eq[-1] = 1.0
+
+    res = linprog(c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=(0, None), method="highs-ipm")
+
+    if res.success:
+        return max(0.0, res.fun)
+    raise ditException(f"Shannon deficiency LP failed: {res.message}")  # pragma: no cover
+
+
+def shannon_deficiency(mu, kappa, max_vars=20_000):
+    r"""
+    Shannon deficiency of ``mu`` with respect to ``kappa``.
+
+    .. math::
+        \delta_S(\mu, \kappa)
+            = \inf_{\pi, (\alpha_i, \beta_i)}
+              \sup_{s' \in S'}
+              \Bigl\| \sum_i \pi_i\, (\alpha_i \mu \beta_i)_{s'}
+                     - \kappa_{s'} \Bigr\|_{\mathrm{TV}},
+
+    the infimum running over finite mixtures of a pre-processing
+    ``alpha_i`` from ``kappa``'s inputs to ``mu``'s and a post-processing
+    ``beta_i`` from ``mu``'s outputs to ``kappa``'s [2].  It is zero exactly
+    when ``mu`` includes ``kappa`` in Shannon's sense (see
+    :func:`~dit.channelorder.is_shannon_included`), and any code for
+    ``kappa`` with maximal error probability ``eps`` yields a code for
+    ``mu`` of the same size with maximal error probability at most
+    ``eps + shannon_deficiency(mu, kappa)`` (Theorem 1 in [2]).  Unlike
+    the Le Cam deficiency, the channels may have different input
+    alphabets; when they share one, the Shannon deficiency is at most the
+    Le Cam deficiency.
+
+    Parameters
+    ----------
+    mu : array_like
+        Channel ``P(Z|S)``, shape ``(|S|, |Z|)``.
+    kappa : array_like
+        Channel ``P(Y|S')``, shape ``(|S'|, |Y|)``.
+    max_vars : int
+        Largest number of mixture variables to accept (see Notes).  The
+        default admits, for example, any pair of channels with at most four
+        inputs and four outputs; two channels with five inputs and five
+        outputs need about ``81000`` variables and take seconds.
+
+    Returns
+    -------
+    float
+        A value in ``[0, 1]``.
+
+    Raises
+    ------
+    ditException
+        If the linear program would need more than ``max_vars`` mixture
+        variables.
+
+    Notes
+    -----
+    The mixture can be taken over pairs in which one factor is
+    deterministic, and then the other factor enters linearly, so the
+    deficiency is the value of a linear program with one block per
+    deterministic pre-processing (``|S|^|S'|`` blocks of
+    ``|Z| |Y| + 1`` variables) or per deterministic post-processing
+    (``|Y|^|Z|`` blocks of ``|S'| |S| + 1`` variables), whichever is
+    smaller.  The result is exact, but the size grows exponentially in the
+    alphabets.
+    """
+    mu = channel_matrix(mu)
+    kappa = channel_matrix(kappa)
+    size, _ = _shannon_lp_size(mu, kappa)
+    if size > max_vars:
+        raise ditException(f"The Shannon deficiency LP needs {size} mixture variables, more than max_vars={max_vars}")
+    return _shannon_deficiency_lp(mu, kappa)
 
 
 # ── KL deficiencies ───────────────────────────────────────────────────────
