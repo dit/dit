@@ -215,11 +215,14 @@ Each measure is a class, constructed from a distribution and, optionally, the so
    * - :class:`PID_dep`, :class:`PID_RA`
      - unique information
      - maximum entropy
-   * - ``PID_SKAR_*``
+   * - :class:`PID_SKAR_nw`, :class:`PID_SKAR_owa`, :class:`PID_SKAR_owb`, :class:`PID_SKAR_tw`
      - unique information
      - secret key agreement rates and their bounds
+   * - :class:`PID_SKAR_owa_UI`, :class:`PID_SKAR_owb_UI`, :class:`PID_SKAR_tw_UI`
+     - bivariate
+     - the UI construction of secret key agreement rates, or their bounds
 
-Decompositions by bivariate redundancies and unique informations are complete for two sources. For more, only some redundancies are computed. The atoms they determine are exact. Others follow from self-redundancy and the monotonicity of redundancy on the lattice, provided the atoms so obtained are nonnegative, as monotonicity assumes. The remaining atoms are ``nan``. ``pid.complete`` tells whether every atom is known, and ``pid.consistent`` whether the known values satisfy the Möbius inversion; some unique informations, such as the secret key agreement rates and :math:`\Ira{\bullet}`, give inconsistent decompositions. Here the bivariate :math:`\Ido{\bullet}` leaves the redundancy of the three sources, and the atoms that depend on it, unknown:
+Decompositions by bivariate redundancies and unique informations are complete for two sources. For more, only some redundancies are computed. The atoms they determine are exact. Others follow from self-redundancy and the monotonicity of redundancy on the lattice, provided the atoms so obtained are nonnegative, as monotonicity assumes. The remaining atoms are ``nan``. ``pid.complete`` tells whether every atom is known, and ``pid.consistent`` whether the known values satisfy the Möbius inversion; some unique informations, such as the secret key agreement rates and :math:`\Ira{\bullet}`, give inconsistent decompositions, which the `UI construction`_ makes consistent. Here the bivariate :math:`\Ido{\bullet}` leaves the redundancy of the three sources, and the atoms that depend on it, unknown:
 
 .. ipython::
 
@@ -992,6 +995,38 @@ Two-Way Communication
 
    This measure can result in an inconsistent PID.
 
+UI Construction
+^^^^^^^^^^^^^^^
+
+A premeasure :math:`\delta(X_i \setminus X_j)` of unique information, such as these rates, need not give a consistent decomposition: the redundancies :math:`I[X_i : Y] - \delta(X_i \setminus X_j)` it implies through either source may differ. Provided :math:`0 \leq \delta(X_i \setminus X_j) \leq \min\{I[X_i : Y], I[X_i : Y | X_j]\}`, which the secret key agreement rates satisfy, the *UI construction* :cite:`banerjee2020variational,banerjee2025unique` takes the smaller of the two,
+
+.. math::
+
+   \Icap{X_0, X_1 : Y} = \min\{I[X_0 : Y] - \delta(X_0 \setminus X_1), I[X_1 : Y] - \delta(X_1 \setminus X_0)\}
+
+so that
+
+.. math::
+
+   \Ipart{X_i \rightarrow Y \setminus X_j} = \max\{\delta(X_i \setminus X_j), \delta(X_j \setminus X_i) + I[X_i : Y] - I[X_j : Y]\}
+
+are the smallest unique informations of any decomposition with unique informations at least :math:`\delta`. The decomposition is consistent, and all four atoms are nonnegative. A premeasure that is already consistent, with nonnegative atoms, is left unchanged. :class:`~dit.pid.pid.BaseUIConstructionPID` implements it for any premeasure, and :class:`~dit.pid.PID_SKAR_owa_UI`, :class:`~dit.pid.PID_SKAR_owb_UI`, and :class:`~dit.pid.PID_SKAR_tw_UI` apply it to the one-way rates, in either direction, and to the two-way rate.
+
+.. ipython::
+   :okwarning:
+
+   In [28]: d = bivariates['prob. 2']
+
+   @doctest
+   In [29]: PID_SKAR_owa(d).consistent
+   Out[29]: False
+
+   In [30]: print(PID_SKAR_owa_UI(d))
+
+A two-way rate is often known only to lie between bounds. These then bound the redundancy, which is known when they fix the smaller of the two terms, and ``nan`` otherwise. On ``bivariates['prob. 2']`` the bounds on the two-way rate of :math:`X_0` do not meet, but the rate of :math:`X_1` is all of :math:`I[X_1 : Y] = 1/2`, so the redundancy is 0.
+
+Banerjee leaves the properties of these decompositions to future study :cite:`banerjee2025unique`; those established are listed in `Checking Properties`_. In particular, as a one-way rate from the target depends only on the joint distributions of the target with each source, so do the redundancy and unique informations of :class:`~dit.pid.PID_SKAR_owb_UI`, and the unique information of a source vanishes exactly when the other source is less noisy than it, rather than Blackwell superior.
+
 .. autoclass:: PID_SKAR_nw
    :no-index:
 
@@ -1002,6 +1037,18 @@ Two-Way Communication
    :no-index:
 
 .. autoclass:: PID_SKAR_tw
+   :no-index:
+
+.. autoclass:: dit.pid.pid.BaseUIConstructionPID
+   :no-index:
+
+.. autoclass:: PID_SKAR_owa_UI
+   :no-index:
+
+.. autoclass:: PID_SKAR_owb_UI
+   :no-index:
+
+.. autoclass:: PID_SKAR_tw_UI
    :no-index:
 
 

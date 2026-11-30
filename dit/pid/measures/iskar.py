@@ -4,6 +4,9 @@ The I_downarrow unique measure, proposed by Griffith et al, and shown to be inco
 The idea is to measure unique information as the intrinsic mutual information between
 and source and the target, given the other sources. It turns out that these unique values
 are inconsistent, in that they produce differing redundancy values.
+
+The UI construction of Banerjee turns the one-way and two-way rates into consistent
+decompositions.
 """
 
 from itertools import chain
@@ -14,13 +17,17 @@ from ...multivariate.secret_key_agreement import (
     one_way_skar,
     two_way_skar,
 )
-from ..pid import BaseUniquePID
+from ...multivariate.secret_key_agreement.two_way_skar import two_way_skar_bounds
+from ..pid import BaseUIConstructionPID, BaseUniquePID
 
 __all__ = (
     "PID_SKAR_nw",
     "PID_SKAR_owa",
+    "PID_SKAR_owa_UI",
     "PID_SKAR_owb",
+    "PID_SKAR_owb_UI",
     "PID_SKAR_tw",
+    "PID_SKAR_tw_UI",
 )
 
 
@@ -192,3 +199,125 @@ class PID_SKAR_tw(BaseUniquePID):
             The value of I_SKAR_tw for each individual source.
         """
         return {source: two_way_skar(_with_rest(d, sources, source, target), [[0], [2]], [1]) for source in sources}
+
+
+class PID_SKAR_owa_UI(BaseUIConstructionPID):
+    """
+    The UI construction :cite:`banerjee2025unique` of the one-way secret key agreement rate,
+    source to target, which is the inconsistent unique information of :class:`PID_SKAR_owa`.
+
+    The redundancy of two sources is the smaller of the two that their rates imply, so that
+    the unique informations are the smallest of any nonnegative decomposition in which they
+    are at least the rates.
+    """
+
+    _name = "I_>->^UI"
+
+    @staticmethod
+    def _measure(d, sources, target, niter=None, bound_u=None, bound_v=None):
+        """
+        This computes the premeasure S(X_0 >-> Y || X_1) of each source.
+
+        Parameters
+        ----------
+        d : Distribution
+            The distribution to compute I_SKAR for.
+        sources : iterable of iterables
+            The two source variables.
+        target : iterable
+            The target variable.
+        niter : int, None
+            The number of hops of the optimization.
+        bound_u, bound_v : int, None
+            Bounds on the sizes of the auxiliary variables of the one-way rate.
+
+        Returns
+        -------
+        rates : dict
+            The one-way rate of each source.
+        """
+        return PID_SKAR_owa._measure(d, sources, target, niter=niter, bound_u=bound_u, bound_v=bound_v)
+
+
+class PID_SKAR_owb_UI(BaseUIConstructionPID):
+    """
+    The UI construction :cite:`banerjee2025unique` of the one-way secret key agreement rate,
+    target to source, which is the inconsistent unique information of :class:`PID_SKAR_owb`.
+
+    The redundancy of two sources is the smaller of the two that their rates imply, so that
+    the unique informations are the smallest of any nonnegative decomposition in which they
+    are at least the rates. With the target speaking, a rate depends only on the joint
+    distribution of the target and each source, so the redundancy and unique informations
+    do too. The unique information of a source vanishes exactly when the other source is
+    less noisy than it, a weaker order than Blackwell's.
+    """
+
+    _name = "I_<-<^UI"
+
+    @staticmethod
+    def _measure(d, sources, target, niter=None, bound_u=None, bound_v=None):
+        """
+        This computes the premeasure S(X_0 <-< Y || X_1) of each source.
+
+        Parameters
+        ----------
+        d : Distribution
+            The distribution to compute I_SKAR for.
+        sources : iterable of iterables
+            The two source variables.
+        target : iterable
+            The target variable.
+        niter : int, None
+            The number of hops of the optimization.
+        bound_u, bound_v : int, None
+            Bounds on the sizes of the auxiliary variables of the one-way rate.
+
+        Returns
+        -------
+        rates : dict
+            The one-way rate of each source.
+        """
+        return PID_SKAR_owb._measure(d, sources, target, niter=niter, bound_u=bound_u, bound_v=bound_v)
+
+
+class PID_SKAR_tw_UI(BaseUIConstructionPID):
+    """
+    The UI construction :cite:`banerjee2025unique` of the two-way secret key agreement rate,
+    which is the inconsistent unique information of :class:`PID_SKAR_tw`.
+
+    The redundancy of two sources is the smaller of the two that their rates imply, so that
+    the unique informations are the smallest of any nonnegative decomposition in which they
+    are at least the rates.
+
+    Notes
+    -----
+    The rate itself is known only when its bounds meet. Otherwise the bounds bound the
+    redundancy instead, which suffices when the other source implies the smaller
+    redundancy whatever the unknown rate is. The redundancy is nan only when the bounds
+    leave it undetermined.
+    """
+
+    _name = "I_<->^UI"
+
+    @staticmethod
+    def _measure(d, sources, target):
+        """
+        This computes bounds on the premeasure S(X_0 <-> Y || X_1) of each source.
+
+        Parameters
+        ----------
+        d : Distribution
+            The distribution to compute I_SKAR for.
+        sources : iterable of iterables
+            The two source variables.
+        target : iterable
+            The target variable.
+
+        Returns
+        -------
+        bounds : dict
+            The lower and upper bounds on the two-way rate of each source.
+        """
+        return {
+            source: two_way_skar_bounds(_with_rest(d, sources, source, target), [[0], [2]], [1]) for source in sources
+        }

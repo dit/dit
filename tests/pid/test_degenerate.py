@@ -42,8 +42,11 @@ from dit.pid import (
     PID_Proj,
     PID_SKAR_nw,
     PID_SKAR_owa,
+    PID_SKAR_owa_UI,
     PID_SKAR_owb,
+    PID_SKAR_owb_UI,
     PID_SKAR_tw,
+    PID_SKAR_tw_UI,
 )
 from dit.pid.distributions import bivariates, trivariates
 from dit.pid.measures import __all_pids
@@ -364,6 +367,9 @@ def test_measures_registry():
         PID_SKAR_owa,
         PID_SKAR_owb,
         PID_SKAR_tw,
+        PID_SKAR_owa_UI,
+        PID_SKAR_owb_UI,
+        PID_SKAR_tw_UI,
         PID_Prec,
         PID_CT,
         PID_IG,

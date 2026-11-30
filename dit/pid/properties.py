@@ -1291,6 +1291,38 @@ def _determined_claims():
     inconsistent = "the unique informations are inconsistent, and the redundancy follows that of one source"
     skar_m0 = _fails(f"on 'prob. 1', the redundancy 0.171 exceeds I(X1 : T) = 0.020; {inconsistent}")
     skar_star = _fails("on 'simple', 0.311, but 0.082 under p(t) p(x0 | t) p(x1 | t)")
+    # the UI construction of secret key rates d_i, each between 0 and min{I(Xi : T), I(Xi : T | Xj)}: the
+    # redundancy is the smaller of I(X0 : T) - d_0 and I(X1 : T) - d_1
+    ui_construction = {
+        "SR": single,
+        "S0": symmetric,
+        "GP": _holds("the redundancy is the smaller of the I(Xi : T) - d_i, and no rate d_i exceeds I(Xi : T)"),
+        "LP0": _holds("Lemma 6: each rate d_i lies between 0 and min{I(Xi : T), I(Xi : T | Xj)}", "banerjee2025unique"),
+        "LP1": two,
+        "M0": _holds("the redundancy is at most each I(Xi : T) - d_i, and SE holds"),
+        "SE": _holds(
+            "if X1 is a function of X0, d_1 <= I(X1 : T | X0) = 0, while I(X0 : T) - d_0 is at least"
+            " I(X0 : T) - I(X0 : T | X1) = I(X1 : T), so the redundancy is I(X1 : T)"
+        ),
+        "TE": _holds(
+            "with a copy T' of T as a source, d_i <= I(Xi : T | T') = 0, while I(T' : T) - d_T' is at least"
+            " I(T' : T) - I(T' : T | Xi) = I(Xi : T), so the redundancy is I(Xi : T)"
+        ),
+        "M1": _holds(
+            "M0 holds, and if T is a function of X1, d_0 <= I(X0 : T | X1) = 0, while I(X1 : T) - d_1 is at least"
+            " I(X1 : T) - I(X1 : T | X0) = I(X0 : T), so the redundancy is I(X0 : T)"
+        ),
+        "LB": _holds(
+            "a secret key rate does not grow when the eavesdropper learns more, and is at most the conditional"
+            " mutual information, so for Q a function of both sources, d_i <= I(Xi : T | Q) = I(Xi : T) - I(Q : T)"
+        ),
+        "IID": _holds("by the identity property"),
+        "ID": _holds(
+            "if T = (X0, X1), the target knows Xi, so even without communication Xi gives a key of rate"
+            " H(Xi | Xj), the upper bound I(Xi : T | Xj); the redundancy is H(Xi) - H(Xi | Xj) = I(X0 : X1)"
+        ),
+        "EI": labels,
+    }
     claims = {
         # C2, the co-information of the pairwise maximum-entropy distribution P2
         "PID_RA": {
@@ -1403,6 +1435,20 @@ def _determined_claims():
             "BP": _fails(blackwell_sum.format("1/2")),
             "EI": labels,
         },
+        "PID_SKAR_owa_UI": {**ui_construction, "*": skar_star, "BP": _fails(blackwell_sum.format("1/2"))},
+        "PID_SKAR_owb_UI": {
+            **ui_construction,
+            "*": _holds(
+                "with the target speaking, each rate depends only on the joint distributions of T with each"
+                " source, as do I(X0 : T) and I(X1 : T)"
+            ),
+            "BP": _fails(
+                "the unique information of a source vanishes exactly when the other is less noisy than it, a weaker"
+                " order than Blackwell's: if T is a fair bit, X0 erases it with probability 0.3 and X1 flips it with"
+                " probability 0.1, X0 is less noisy than X1 but not Blackwell superior to it, yet pi({1}) = 0"
+            ),
+        },
+        "PID_SKAR_tw_UI": {**ui_construction, "*": skar_star, "BP": _fails(blackwell_sum.format("1/2"))},
         "PID_CI": {
             "SR": _holds("self-redundancy of the union information (Theorem 1)", "gomes2024measure"),
             "S0": _holds("symmetry of the union information (Theorem 1)", "gomes2024measure"),
