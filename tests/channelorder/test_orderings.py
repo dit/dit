@@ -45,6 +45,11 @@ def constant(n_in, n_out):
     return np.ones((n_in, n_out)) / n_out
 
 
+def erasure(n, eps):
+    """Erasure channel on *n* inputs; the last output is the erasure."""
+    return np.hstack([(1 - eps) * np.eye(n), eps * np.ones((n, 1))])
+
+
 # ── Blackwell (output-degraded) order ──────────────────────────────────────
 
 
@@ -168,6 +173,49 @@ class TestLessNoisy:
     def test_output_degraded_implies_less_noisy(self):
         # BSC(0.1) >= BSC(0.26) in Blackwell, so also less noisy
         assert is_less_noisy(bsc(0.1), bsc(0.26))
+
+    def test_failure_near_a_vertex(self):
+        # Input 2 never produces outputs 0 and 2, which input 3 produces with
+        # probability 0.597.  The less noisy threshold of the erasure channel,
+        # 1 - 0.597 = 0.403, is approached as P(S) concentrates on input 2,
+        # so just above it every violation lies near that vertex.
+        W = np.array(
+            [
+                [0.146, 0.036, 0.067, 0.751],
+                [0.397, 0.380, 0.163, 0.060],
+                [0.0, 0.405, 0.0, 0.595],
+                [0.007, 0.155, 0.590, 0.248],
+            ]
+        )
+        assert is_less_noisy(erasure(4, 0.393), W)
+        assert not is_less_noisy(erasure(4, 0.413), W)
+
+    def test_failure_across_the_simplex(self):
+        # More capable, but I(S;Y) - I(S;Z) curves down almost everywhere, and
+        # a binary U gains about 0.008 nats.
+        mu = np.array(
+            [
+                [0.470, 0.086, 0.171, 0.273],
+                [0.003, 0.251, 0.127, 0.619],
+                [0.094, 0.465, 0.129, 0.312],
+                [0.246, 0.006, 0.093, 0.655],
+            ]
+        )
+        kappa = np.array([[0.215, 0.126, 0.659], [0.246, 0.288, 0.466], [0.296, 0.456, 0.248], [0.238, 0.188, 0.574]])
+        assert is_more_capable(mu, kappa)
+        assert not is_less_noisy(mu, kappa)
+
+    def test_single_input(self):
+        assert is_less_noisy(np.array([[0.3, 0.7]]), np.array([[0.5, 0.5]]))
+
+    def test_identical_channels(self):
+        ch = np.array([[0.7, 0.2, 0.1], [0.1, 0.6, 0.3], [0.3, 0.3, 0.4]])
+        assert is_less_noisy(ch, ch)
+
+    def test_unused_output(self):
+        padded = np.hstack([bsc(0.1), np.zeros((2, 1))])
+        assert is_less_noisy(padded, bsc(0.2))
+        assert not is_less_noisy(bsc(0.2), padded)
 
 
 # ── Essentially less noisy and essentially more capable orders ────────────

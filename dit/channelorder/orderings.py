@@ -27,9 +27,17 @@ References
 .. [8] Kim, H., Nachman, B. and El Gamal, A. "Superposition Coding Is Almost
        Always Optimal for the Poisson Broadcast Channel." IEEE Trans. Inf.
        Theory 62, 1782–1794, 2016.
+.. [9] van Dijk, M. "On a Special Class of Broadcast Channels with
+       Confidential Messages." IEEE Trans. Inf. Theory 43, 712–714, 1997.
+.. [10] Makur, A. and Polyanskiy, Y. "Comparison of Channels: Criteria for
+        Domination by a Symmetric Channel." IEEE Trans. Inf. Theory 64,
+        5704–5725, 2018.
 """
 
+from itertools import combinations
+
 import numpy as np
+from scipy.linalg import eigh, null_space
 from scipy.optimize import linprog, minimize
 
 from ..exceptions import ditException
@@ -264,19 +272,6 @@ def _mutual_info_gap(pi_s, mu, kappa):
     return mi_y - mi_z
 
 
-def _mi_from_channel(pi_s, ch):
-    """Compute I(S; output) for a single channel given input dist."""
-    eps = 1e-300
-    p_out = pi_s @ ch
-    mi = 0.0
-    for s in range(len(pi_s)):
-        for y in range(ch.shape[1]):
-            joint = pi_s[s] * ch[s, y]
-            if joint > eps:
-                mi += joint * np.log(ch[s, y] / (p_out[y] + eps) + eps)
-    return mi
-
-
 def is_more_capable(mu, kappa, atol=1e-6):
     """
     Check whether ``mu`` is more capable than ``kappa``.
@@ -314,6 +309,180 @@ def is_more_capable(mu, kappa, atol=1e-6):
 
 # ── Less noisy order ───────────────────────────────────────────────────────
 
+# Smallest probability in the sampled input distributions.
+_FLOOR = 1e-9
+
+# Normalized curvature above -_FLAT counts as flat.  It is well above the
+# rounding noise left by the ridge in ``_curvature``, and downward curvature
+# that weak cannot produce a violation of any consequence.
+_FLAT = 1e-6
+
+# Fractions of the largest feasible steps tried when splitting a
+# distribution: a coarse set for every sampled point, a fine one for the
+# points where the curvature is most negative.
+_COARSE_STEPS = (0.25, 0.5, 1.0)
+_FINE_STEPS = (1e-3, 3e-3, 0.01, 0.03, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 1.0)
+
+
+def _simplex_grid(n, m):
+    """Every distribution on ``n`` points whose probabilities are multiples of ``1/m``."""
+    rows = [np.diff((-1, *bars, m + n - 1)) - 1 for bars in combinations(range(m + n - 1), n - 1)]
+    return np.array(rows, dtype=float) / m
+
+
+def _less_noisy_candidates(n_s):
+    """
+    Input distributions at which to probe the curvature of
+    ``I(S;Y) - I(S;Z)``: random points, half of them close to the boundary,
+    a grid for three to five inputs, and points along every edge crowding
+    toward both ends.  On an edge the channels act as binary-input
+    channels, which can fail the order only very close to a vertex.
+    """
+    rng = np.random.default_rng(0)
+    points = [rng.dirichlet(np.full(n_s, alpha), size=250) for alpha in (0.5, 0.15)]
+    resolution = {3: 40, 4: 16, 5: 10}.get(n_s)
+    if resolution is not None:
+        points.append(_simplex_grid(n_s, resolution))
+    x = np.logspace(-7, np.log10(0.5), 40)
+    x = np.concatenate([x, 1 - x[-2::-1]])
+    for i, j in combinations(range(n_s), 2):
+        edge = np.zeros((len(x), n_s))
+        edge[:, i] = 1 - x
+        edge[:, j] = x
+        points.append(edge)
+    return (1 - n_s * _FLOOR) * np.vstack(points) + _FLOOR
+
+
+def _curvature(pi_s, mu, kappa):
+    """
+    The most negative curvature of ``I(S;Y) - I(S;Z)`` at ``pi_s``, with
+    its direction.
+
+    Along a direction ``d`` with ``sum(d) = 0`` the second derivative is
+    ``d^T (M_mu - M_kappa) d``, where ``M_W = W diag(pi_s W)^{-1} W^T``
+    (Proposition 8 in [10]).  It is divided by ``d^T (M_mu + M_kappa) d``,
+    which keeps it in ``[-1, 1]``.  Near the boundary of the simplex
+    ``M_W`` blows up, so both forms are evaluated in the coordinates
+    ``d = sqrt(pi_s) * e`` with ``e`` orthogonal to ``sqrt(pi_s)``, where
+    ``M_W`` becomes ``B_W B_W^T`` with
+    ``B_W = diag(sqrt(pi_s)) W diag(pi_s W)^{-1/2}``, whose entries are at
+    most 1.  A small ridge damps the directions that neither channel
+    distinguishes, where both forms nearly vanish and rounding would decide
+    the sign of their ratio.
+    """
+    sqrt_p = np.sqrt(pi_s)
+    basis = null_space(sqrt_p[None, :])
+
+    def form(channel):
+        p_out = pi_s @ channel
+        seen = p_out > 0
+        b = basis.T @ (sqrt_p[:, None] * channel[:, seen] / np.sqrt(p_out[seen]))
+        return b @ b.T
+
+    form_mu, form_kappa = form(mu), form(kappa)
+    try:
+        values, vectors = eigh(form_mu - form_kappa, form_mu + form_kappa + 1e-9 * np.eye(len(form_mu)))
+    except np.linalg.LinAlgError:
+        return 1.0, None
+    direction = sqrt_p * (basis @ vectors[:, 0])
+    return values[0], direction / np.abs(direction).max()
+
+
+def _best_split(pi_s, direction, split_gap, steps):
+    """
+    The best split ``pi_s = lam p1 + (1 - lam) p2`` with ``p1 = pi_s + a d``
+    and ``p2 = pi_s - b d``, trying ``steps`` as fractions of the largest
+    feasible ``a`` and ``b``.  Returns the gap and ``(p1, p2, lam)``.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        a_max = np.min(np.where(direction < 0, pi_s / -direction, np.inf))
+        b_max = np.min(np.where(direction > 0, pi_s / direction, np.inf))
+    best_gap, best = -np.inf, None
+    for a in a_max * np.asarray(steps):
+        for b in b_max * np.asarray(steps):
+            p1 = np.clip(pi_s + a * direction, 0.0, None)
+            p2 = np.clip(pi_s - b * direction, 0.0, None)
+            split = (p1 / p1.sum(), p2 / p2.sum(), b / (a + b))
+            gap = split_gap(*split)
+            if gap > best_gap:
+                best_gap, best = gap, split
+    return best_gap, best
+
+
+def _refine_split(p1, p2, lam, split_gap):
+    """Locally maximize ``split_gap`` over ``p1``, ``p2`` and ``lam``, starting from the given split."""
+    n = len(p1)
+    with np.errstate(divide="ignore"):
+        x0 = np.concatenate([np.log(p1), np.log(p2), [np.log(lam) - np.log1p(-lam)]])
+    x0 = np.clip(x0, -20.0, 20.0)
+
+    def neg_gap(x):
+        return -split_gap(_softmax(x[:n]), _softmax(x[n:-1]), 1.0 / (1.0 + np.exp(-x[-1])))
+
+    res = minimize(neg_gap, x0, method="L-BFGS-B", bounds=[(-20.0, 20.0)] * (2 * n + 1), options={"maxiter": 500})
+    return -res.fun
+
+
+def _less_noisy_violation(mu, kappa, atol):
+    """
+    Search for a binary ``U`` with ``I(U;Y) - I(U;Z) > atol``, returning the
+    largest gap found, or the first that exceeds ``atol``.
+    """
+    n_s = mu.shape[0]
+    if n_s < 2:
+        return 0.0
+
+    def gap(pi_s):
+        return _mi_joint(pi_s[:, None] * kappa) - _mi_joint(pi_s[:, None] * mu)
+
+    def split_gap(p1, p2, lam):
+        # I(U;Y) - I(U;Z) for P(U=0) = lam, P(S|U=0) = p1 and P(S|U=1) = p2.
+        return gap(lam * p1 + (1 - lam) * p2) - lam * gap(p1) - (1 - lam) * gap(p2)
+
+    def curvature(pi_s):
+        return _curvature(pi_s, mu, kappa)
+
+    points = _less_noisy_candidates(n_s)
+    probes = [curvature(pi_s) for pi_s in points]
+    values = np.array([value for value, _ in probes])
+    order = np.argsort(values)
+    best = 0.0
+
+    def improve(split):
+        nonlocal best
+        best = max(best, split_gap(*split))
+        if best <= atol:
+            best = max(best, _refine_split(*split, split_gap))
+        return best > atol
+
+    # Split every point where the function curves down, most negative
+    # first, and refine the best few splits: this finds failures that
+    # span much of the simplex.
+    coarse = []
+    for k in order[values[order] < -_FLAT]:
+        found, split = _best_split(points[k], probes[k][1], split_gap, _COARSE_STEPS)
+        if found > atol:
+            return found
+        coarse.append((found, split))
+    coarse.sort(key=lambda item: -item[0])
+    for found, split in coarse[:3]:
+        if found > 0 and improve(split):
+            return best
+
+    # Descend the curvature from the most negative points, whatever their
+    # sign, and split finely where it ends up negative: this finds failures
+    # confined to a small region, such as a sliver near a vertex.
+    for k in order[:4]:
+        x0 = np.clip(np.log(points[k]), -12.0, 12.0)
+        res = minimize(lambda x: curvature(_softmax(x))[0], x0, method="L-BFGS-B", bounds=[(-12.0, 12.0)] * n_s)
+        pi_s = _softmax(res.x)
+        value, direction = curvature(pi_s)
+        if value < -_FLAT:
+            found, split = _best_split(pi_s, direction, split_gap, _FINE_STEPS)
+            if split is not None and improve(split):
+                return best
+    return best
+
 
 def is_less_noisy(mu, kappa, atol=1e-6):
     """
@@ -322,12 +491,9 @@ def is_less_noisy(mu, kappa, atol=1e-6):
     ``mu ⊒_ln kappa`` iff ``I(U;Z) >= I(U;Y)`` for every ``P(U,S)``
     with ``U-S-YZ`` Markov (Definition 9 in [2]).  Equivalently,
     ``I(S;Z) - I(S;Y)`` is concave in ``P(S)`` for the fixed channels
-    [5, Eq. after Definition 9].
-
-    We check by finding the ``P(S)`` that *maximizes* ``I(S;Y)-I(S;Z)``
-    for every auxiliary channel ``P(S|U)`` (parameterized as a single
-    extra variable ``U``).  If the maximum is ``<= atol``, the order
-    holds.
+    (Theorem 2 in [9]; see also [5, Eq. after Definition 9]): ``I(U;Y) -
+    I(U;Z)`` is the amount by which ``I(S;Y) - I(S;Z)`` at ``P(S)`` exceeds
+    its average over the conditionals ``P(S|U=u)``.
 
     Parameters
     ----------
@@ -336,7 +502,8 @@ def is_less_noisy(mu, kappa, atol=1e-6):
     kappa : array_like
         Channel ``P(Y|S)``.
     atol : float
-        Tolerance (default ``1e-6``; see :func:`is_more_capable`).
+        Tolerance: the order holds if max ``I(U;Y)-I(U;Z)`` <= atol, in nats
+        (default ``1e-6``; see :func:`is_more_capable`).
 
     Returns
     -------
@@ -344,89 +511,25 @@ def is_less_noisy(mu, kappa, atol=1e-6):
 
     Notes
     -----
-    This is a stricter check than ``is_more_capable``; by Proposition 3,
-    ``is_less_noisy => is_more_capable`` but not vice-versa.
+    Less noisy implies more capable (Proposition 3 in [2]), which is checked
+    first.  The search then looks for a binary ``U`` that violates the order.
+    One exists exactly where ``I(S;Y) - I(S;Z)`` curves down, that is, at
+    an input distribution ``P(S)`` where
+    ``d^T (M_mu - M_kappa) d < 0`` for a direction ``d`` with
+    ``sum(d) = 0``, writing ``M_W = W diag(P(S) W)^{-1} W^T`` (Proposition
+    8 in [10]).  The curvature is probed over the simplex and along its
+    edges, where a failure can be confined to a sliver next to a vertex;
+    input distributions where it is negative are split along the most
+    negative direction, and the best splits are refined.
 
-    The implementation checks whether I(S;Y)-I(S;Z) is concave as a
-    function of P(S) by searching for a P(S) that yields a positive gap
-    while also checking against auxiliary channels of bounded size.
+    ``False`` is reliable: a ``U`` violating the order by more than
+    ``atol`` was found.  ``True`` means that none was found.
     """
     mu = channel_matrix(mu)
     kappa = channel_matrix(kappa)
-    n_s = mu.shape[0]
-
-    # First quick check: more capable is necessary
     if not is_more_capable(mu, kappa, atol=atol):
         return False
-
-    # Check concavity of I(S;Y)-I(S;Z) in P(S).  If the function is
-    # concave, its max over the simplex is at a vertex or the unique
-    # global max.  We sample many midpoints and check the concavity
-    # condition: f(t*p + (1-t)*q) >= t*f(p) + (1-t)*f(q).
-
-    def gap(pi_s):
-        return _mutual_info_gap(pi_s, mu, kappa)
-
-    # Also test with auxiliary variable U of size |S|: maximize over
-    # the joint P(U,S) = P(U)P(S|U).
-    n_u = n_s
-    best_gap = 0.0
-
-    def neg_gap_aux(params):
-        # params: (n_u - 1) logits for P(U), then n_u * (n_s - 1)
-        # logits for rows of P(S|U).
-        pi_u = _softmax(params[:n_u])
-        total_mi_y = 0.0
-        total_mi_z = 0.0
-        offset = n_u
-        for u in range(n_u):
-            pi_s_given_u = _softmax(params[offset : offset + n_s])
-            offset += n_s
-            total_mi_y += pi_u[u] * _mi_from_channel(pi_s_given_u, kappa)
-            total_mi_z += pi_u[u] * _mi_from_channel(pi_s_given_u, mu)
-        # I(U;Y) - I(U;Z) = [H(Y) - Σ_u p(u)H(Y|U=u)] - [H(Z) - ...]
-        # = Σ_u p(u)[I(S;Y|U=u) - I(S;Z|U=u)] + [I(S;Y)-I(S;Z)] terms
-        # Actually we need the full auxiliary construction.
-        # I(U;Y) = I(U;S) + I(U;Y|S) - I(U;Y|S) ... let's just compute directly.
-        # P(Y|U=u) = Σ_s P(Y|S=s) P(S=s|U=u)
-        # I(U;Y) = Σ_u P(u) D(P(Y|U=u) || P(Y))
-        pi_s_overall = np.zeros(n_s)
-        pi_s_rows = []
-        offset2 = n_u
-        for u in range(n_u):
-            row = _softmax(params[offset2 : offset2 + n_s])
-            pi_s_rows.append(row)
-            pi_s_overall += pi_u[u] * row
-            offset2 += n_s
-
-        eps = 1e-300
-        p_y_overall = pi_s_overall @ kappa
-        p_z_overall = pi_s_overall @ mu
-
-        mi_uy = 0.0
-        mi_uz = 0.0
-        for u in range(n_u):
-            p_y_u = pi_s_rows[u] @ kappa
-            p_z_u = pi_s_rows[u] @ mu
-            for y in range(kappa.shape[1]):
-                if p_y_u[y] > eps:
-                    mi_uy += pi_u[u] * p_y_u[y] * np.log(p_y_u[y] / (p_y_overall[y] + eps) + eps)
-            for z in range(mu.shape[1]):
-                if p_z_u[z] > eps:
-                    mi_uz += pi_u[u] * p_z_u[z] * np.log(p_z_u[z] / (p_z_overall[z] + eps) + eps)
-
-        return -(mi_uy - mi_uz)
-
-    n_params = n_u + n_u * n_s
-    rng = np.random.default_rng(0)
-    for _ in range(15):
-        x0 = rng.standard_normal(n_params) * 0.5
-        res = minimize(neg_gap_aux, x0, method="L-BFGS-B", options={"maxiter": 500})
-        val = -res.fun
-        if val > best_gap:
-            best_gap = val
-
-    return best_gap <= atol
+    return bool(_less_noisy_violation(mu, kappa, atol) <= atol)
 
 
 # ── Essentially less noisy and essentially more capable orders ────────────
