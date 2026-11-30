@@ -34,6 +34,7 @@ from scipy.optimize import linprog, minimize
 
 from ..exceptions import ditException
 from ._utils import channel_matrix, channels_from_joint
+from .deficiency import _shannon_deficiency_lp, _shannon_lp_size
 
 __all__ = (
     "blackwell_order_joint",
@@ -661,7 +662,7 @@ def is_essentially_more_capable(mu, kappa, sufficient_class=None, atol=1e-6):
 # ── Shannon inclusion order ────────────────────────────────────────────────
 
 
-def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
+def is_shannon_included(mu, kappa, atol=1e-8, niter=None, max_vars=20_000):
     """
     Check whether ``mu`` includes ``kappa`` in the Shannon sense.
 
@@ -678,9 +679,16 @@ def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
     kappa : array_like
         Channel ``P(Y|S')``, shape ``(|S'|, |Y|)``.
     atol : float
-        Residual threshold below which the inclusion is declared.
+        Threshold below which the inclusion is declared: on the Shannon
+        deficiency when it is computed exactly, and on the squared residual
+        of the heuristic search otherwise.
     niter : int, optional
-        Number of random restarts. Defaults to ``20``.
+        Number of random restarts of the heuristic search. Defaults to
+        ``20``.
+    max_vars : int
+        Largest Shannon deficiency linear program to solve exactly (see
+        :func:`~dit.channelorder.shannon_deficiency`); larger pairs of
+        channels use the heuristic search.
 
     Returns
     -------
@@ -688,7 +696,12 @@ def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
 
     Notes
     -----
-    This is a **heuristic** non-convex check.  ``True`` is reliable, but
+    When the linear program behind
+    :func:`~dit.channelorder.shannon_deficiency` has at most ``max_vars``
+    mixture variables, as it does for any two channels with at most four
+    inputs and four outputs, the inclusion is decided exactly: it holds iff
+    the Shannon deficiency is at most ``atol``.  Larger channels fall back to
+    a **heuristic** non-convex search, for which ``True`` is reliable but
     ``False`` may be a false negative.
 
     When ``|S'| == |S|``, the Blackwell order implies Shannon inclusion,
@@ -705,6 +718,10 @@ def is_shannon_included(mu, kappa, atol=1e-8, niter=None):
     # Fast path: if same input alphabet, Blackwell order is sufficient
     if n_sp == n_s and is_output_degraded(mu, kappa, atol=atol):
         return True
+
+    size, _ = _shannon_lp_size(mu, kappa)
+    if size <= max_vars:
+        return _shannon_deficiency_lp(mu, kappa) <= atol
 
     # By Caratheodory, k <= n_sp * n_z * n_s * n_y + 1
     k = min(n_sp * n_z * n_s * n_y + 1, 30)  # cap for tractability

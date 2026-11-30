@@ -313,16 +313,33 @@ class TestShannonInclusion:
         assert is_shannon_included(ch, ch)
 
     def test_different_alphabets_included(self):
-        # Different input alphabets (3 vs 2) forces the non-convex slow path.
+        # Different input alphabets (3 vs 2) rule out the Blackwell fast path.
         # A constant channel is producible from any channel by post-processing
         # to a fixed output distribution, so it is Shannon-included.
         assert is_shannon_included(bsc(0.2), constant(3, 2))
 
     def test_different_alphabets_not_included(self):
         # A constant (output-independent) channel cannot reproduce the
-        # noiseless identity, so inclusion fails on the slow path. The result
-        # is False regardless of restart count, so a small niter keeps it fast.
+        # noiseless identity, so inclusion fails.
         assert not is_shannon_included(constant(2, 2), identity(3), niter=5)
+
+    def test_z_channel_swap(self):
+        # Swapping the inputs of a Z channel is a Shannon equivalence, but
+        # not a Blackwell one.
+        z = np.array([[1.0, 0.0], [0.5, 0.5]])
+        assert not is_output_degraded(z, z[::-1])
+        assert is_shannon_included(z, z[::-1])
+
+    def test_exact_near_bsc_bec_threshold(self):
+        # A binary-input channel included in a BEC is degraded from it, so
+        # BEC(eps) includes BSC(p) iff eps <= 2p; the exact check settles
+        # both sides of the threshold.
+        assert is_shannon_included(bec(0.21), bsc(0.11))
+        assert not is_shannon_included(bec(0.23), bsc(0.11))
+
+    def test_heuristic_fallback(self):
+        # max_vars=0 forces the heuristic search used for large alphabets.
+        assert is_shannon_included(bsc(0.2), constant(3, 2), max_vars=0)
 
 
 # ── Joint distribution convenience ─────────────────────────────────────────
