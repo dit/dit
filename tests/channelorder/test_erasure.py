@@ -157,11 +157,11 @@ class TestErasureThreshold:
 
     @pytest.mark.parametrize(("n_in", "seed"), [(3, 7), (4, 0), (4, 2)])
     def test_less_noisy_matches_order_check(self, n_in, seed):
-        # Just above the threshold the order fails by only about 1e-4 nats.
+        # Just above the threshold the order fails by only about 1e-5 nats.
         W = random_channel(n_in, 3, seed=seed)
         eps = erasure_threshold(W, "less noisy")
-        assert is_less_noisy(erasure(n_in, eps - 0.005), W)
-        assert not is_less_noisy(erasure(n_in, eps + 0.005), W)
+        assert is_less_noisy(erasure(n_in, eps - 0.002), W)
+        assert not is_less_noisy(erasure(n_in, eps + 0.002), W)
 
     def test_invalid_order(self):
         with pytest.raises(ditException, match="order must be one of"):
