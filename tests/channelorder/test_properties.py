@@ -240,6 +240,18 @@ def test_erasure_thresholds_ordered(pair):
 
 @given(pair=channel_pairs(input_size=(2, 3), output_y_size=(2, 3), output_z_size=2))
 @settings(max_examples=15)
+def test_less_noisy_below_erasure_threshold(pair):
+    """Below its less noisy threshold, the erasure channel is less noisy."""
+    _, kappa = pair
+    n = kappa.shape[0]
+    eps = erasure_threshold(kappa, "less noisy") - 0.02
+    assume(eps > 0)
+    erasure = np.hstack([(1 - eps) * np.eye(n), eps * np.ones((n, 1))])
+    assert is_less_noisy(erasure, kappa)
+
+
+@given(pair=channel_pairs(input_size=(2, 3), output_y_size=(2, 3), output_z_size=2))
+@settings(max_examples=15)
 def test_kl_contraction_at_most_dobrushin(pair):
     """eta_KL is at most Dobrushin's coefficient, the largest TV between rows."""
     _, kappa = pair
