@@ -25,6 +25,7 @@ __all__ = (
     "BaseIncompletePID",
     "BasePID",
     "BasePointwisePID",
+    "BaseUIConstructionPID",
     "BaseUniquePID",
     "sort_key",
 )
@@ -1371,21 +1372,85 @@ class BaseBivariatePID(BaseIncompletePID):
     PID class for measures which define only a bivariate measure of redundancy.
     """
 
+    def _pair_redundancy(self, node):
+        """
+        The redundancy of a node of two elements, in the units of the distribution.
+        """
+        return self._scaled(self._measure(self._dist, node, self._target, **self._kwargs))
+
     def _redundancy(self, node):
         """
         The measure gives the redundancy of nodes with two elements directly.
         """
         if len(node) == 2:
-            return self._scaled(self._measure(self._dist, node, self._target, **self._kwargs))
+            return self._pair_redundancy(node)
         return super()._redundancy(node)
 
     def _compute(self):
         """ """
         for node in self._lattice:
             if len(node) == 2 and node not in self._reds:
-                self._reds[node] = self._scaled(self._measure(self._dist, node, self._target, **self._kwargs))
+                self._reds[node] = self._pair_redundancy(node)
 
         super()._compute()
+
+
+class BaseUIConstructionPID(BaseBivariatePID):
+    r"""
+    PID class for measures which define unique informations that need not be consistent,
+    made consistent by the UI construction of :cite:`banerjee2025unique`, Lemma 6, from
+    :cite:`banerjee2020variational`, Proposition 9.
+
+    Subclasses implement `_measure` as for :class:`BaseUniquePID`, but only for two sources
+    A and B: it returns, for each, a premeasure :math:`\delta` of its unique information about
+    the target T, with :math:`0 \leq \delta(A \setminus B) \leq \min\{I(A : T), I(A : T | B)\}`.
+    The two redundancies it implies, :math:`I(A : T) - \delta(A \setminus B)` and
+    :math:`I(B : T) - \delta(B \setminus A)`, need not agree. The redundancy is the smaller,
+
+    .. math::
+
+        I_\cap(A, B) = \min\{I(A : T) - \delta(A \setminus B), I(B : T) - \delta(B \setminus A)\},
+
+    so that the unique information of A is
+    :math:`\max\{\delta(A \setminus B), \delta(B \setminus A) + I(A : T) - I(B : T)\}`, the
+    smallest of any nonnegative decomposition of two sources whose unique informations are at
+    least :math:`\delta`. The decomposition is consistent whatever :math:`\delta`, and the
+    bounds on :math:`\delta`, to which computed values are clipped, make it nonnegative. A
+    consistent premeasure within the bounds is left unchanged; one outside them, whose own
+    decomposition has a negative atom, is changed by the clipping.
+
+    A premeasure known only to lie in an interval may be given as the pair (lower, upper), and
+    an unknown one as nan, for which the bounds above stand in. As the redundancy decreases
+    with :math:`\delta`, these bound it: it is known if they agree, which needs only the
+    smaller term to be known, and nan otherwise. As for other two-source measures, with more
+    sources every node of two elements has this redundancy, and the rest of the lattice is
+    filled in from those values.
+    """
+
+    def _pair_redundancy(self, node):
+        """
+        The redundancy of a node of two elements, by the UI construction, in the units of
+        the distribution.
+        """
+        deltas = self._measure(self._dist, node, self._target, **self._kwargs)
+        lowest, highest = [], []
+        for source, other in (node, node[::-1]):
+            mi = mutual_information(self._dist, source, self._target)
+            both = list(dict.fromkeys(chain(source, other)))
+            cmi = mutual_information(self._dist, both, self._target) - mutual_information(
+                self._dist, other, self._target
+            )
+            cap = max(0.0, min(mi, cmi))
+            delta = deltas[source]
+            low, high = delta if isinstance(delta, tuple) else (delta, delta)
+            low = 0.0 if _is_nan(low) else min(max(low, 0.0), cap)
+            high = cap if _is_nan(high) else min(max(high, 0.0), cap)
+            lowest.append(mi - high)
+            highest.append(mi - low)
+        lower, upper = min(lowest), min(highest)
+        if not np.isclose(lower, upper, atol=1e-6):
+            return np.nan
+        return self._scaled(upper)
 
 
 class BaseSynergyPID(BaseIncompletePID):

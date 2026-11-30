@@ -506,6 +506,12 @@ COPY_OR = _distribution([(a, b, a, a | b) for a, b in BITS])
 INDEPENDENT_COPY = _distribution([(a, b, a, b) for a, b in BITS])
 # X0 = a, X1 = (a, b), and T = a and b, for independent fair bits a, b
 SUBSOURCE_AND = _distribution([(a, f"{a}{b}", a & b) for a, b in BITS])
+# a fair bit T, an erasure X0 of it with probability 0.3, and an independent flip X1 of it with
+# probability 0.1: X0 is less noisy than X1, but not Blackwell superior to it
+LESS_NOISY = _distribution(
+    [(x0, x1, t) for t in (0, 1) for x0 in (t, 2) for x1 in (0, 1)],
+    [(0.7 if x0 == t else 0.3) * (0.9 if x1 == t else 0.1) / 2 for t in (0, 1) for x0 in (t, 2) for x1 in (0, 1)],
+)
 TWO = ([[0], [1]], [2, 3])
 
 
@@ -574,6 +580,11 @@ COUNTEREXAMPLES = {
     ("PID_SKAR_owa", "BP"): (bivariates["sum"], None, {}),
     ("PID_SKAR_tw", "*"): (bivariates["simple"], None, {}),
     ("PID_SKAR_tw", "BP"): (bivariates["sum"], None, {}),
+    ("PID_SKAR_owa_UI", "*"): (bivariates["simple"], None, {}),
+    ("PID_SKAR_owa_UI", "BP"): (bivariates["sum"], None, {}),
+    ("PID_SKAR_owb_UI", "BP"): (LESS_NOISY, None, {}),
+    ("PID_SKAR_tw_UI", "*"): (bivariates["simple"], None, {}),
+    ("PID_SKAR_tw_UI", "BP"): (bivariates["sum"], None, {}),
     ("PID_CI", "M0"): (trivariates["anddup"], None, {}),
     ("PID_CI", "GP"): (trivariates["xor cat"], None, {}),
     ("PID_CI", "LP1"): (trivariates["xor cat"], None, {}),
@@ -605,7 +616,19 @@ COUNTEREXAMPLES = {
     ("PID_LN", "ID"): (bivariates["and"], None, {}),
 }
 # measures too slow to recompute in the default run
-SLOW = {"PID_SKAR_nw", "PID_SKAR_owa", "PID_SKAR_tw", "PID_MC", "PID_LN", "PID_IPID", "PID_Delta", "PID_DeltaLambda"}
+SLOW = {
+    "PID_SKAR_nw",
+    "PID_SKAR_owa",
+    "PID_SKAR_tw",
+    "PID_SKAR_owa_UI",
+    "PID_SKAR_owb_UI",
+    "PID_SKAR_tw_UI",
+    "PID_MC",
+    "PID_LN",
+    "PID_IPID",
+    "PID_Delta",
+    "PID_DeltaLambda",
+}
 
 
 def test_counterexamples_complete():

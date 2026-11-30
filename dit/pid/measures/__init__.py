@@ -26,7 +26,15 @@ from .iproj import PID_Proj
 from .irav import PID_RAV
 from .irdr import PID_RDR
 from .irr import PID_RR
-from .iskar import PID_SKAR_nw, PID_SKAR_owa, PID_SKAR_owb, PID_SKAR_tw
+from .iskar import (
+    PID_SKAR_nw,
+    PID_SKAR_owa,
+    PID_SKAR_owa_UI,
+    PID_SKAR_owb,
+    PID_SKAR_owb_UI,
+    PID_SKAR_tw,
+    PID_SKAR_tw_UI,
+)
 from .isx import PID_SX
 from .iwedge import PID_GK
 
@@ -61,8 +69,11 @@ __all__ = (
     "PID_RR",
     "PID_SKAR_nw",
     "PID_SKAR_owa",
+    "PID_SKAR_owa_UI",
     "PID_SKAR_owb",
+    "PID_SKAR_owb_UI",
     "PID_SKAR_tw",
+    "PID_SKAR_tw_UI",
     "PID_SX",
     "PID_WB",
 )
@@ -87,6 +98,9 @@ __all_pids = [
     PID_SKAR_owa,
     PID_SKAR_owb,
     PID_SKAR_tw,
+    PID_SKAR_owa_UI,
+    PID_SKAR_owb_UI,
+    PID_SKAR_tw_UI,
     PID_Prec,
     PID_CT,
     PID_IG,
