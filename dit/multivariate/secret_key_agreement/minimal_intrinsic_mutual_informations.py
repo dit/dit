@@ -6,6 +6,11 @@ from debtcollector import moves
 
 from ...distribution import Distribution
 from .base_skar_optimizers import BaseMinimalIntrinsicMutualInformation
+from .intrinsic_mutual_informations import (
+    IntrinsicCAEKLMutualInformation,
+    IntrinsicDualTotalCorrelation,
+    IntrinsicTotalCorrelation,
+)
 
 __all__ = (
     "minimal_intrinsic_total_correlation",
@@ -21,6 +26,7 @@ class MinimalIntrinsicTotalCorrelation(BaseMinimalIntrinsicMutualInformation):
     """
 
     name = "total correlation"
+    _intrinsic = IntrinsicTotalCorrelation
 
     def measure(self, rvs, crvs):
         """
@@ -60,6 +66,7 @@ class MinimalIntrinsicDualTotalCorrelation(BaseMinimalIntrinsicMutualInformation
     """
 
     name = "dual total correlation"
+    _intrinsic = IntrinsicDualTotalCorrelation
 
     def measure(self, rvs, crvs):
         """
@@ -99,6 +106,7 @@ class MinimalIntrinsicCAEKLMutualInformation(BaseMinimalIntrinsicMutualInformati
     """
 
     name = "CAEKL mutual information"
+    _intrinsic = IntrinsicCAEKLMutualInformation
 
     def measure(self, rvs, crvs):
         """

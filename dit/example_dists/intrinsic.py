@@ -20,6 +20,7 @@ __all__ = (
     "james_problem",
     "reversely_degraded",
     "gisin_wolf",
+    "doubly_symmetric_binary_erasure",
 )
 
 
@@ -210,4 +211,46 @@ def gisin_wolf(alpha):
     dist = Distribution(outcomes, pmf)
     if 2 <= alpha <= 3:
         dist.secret_rate = 0.0
+    return dist
+
+
+def doubly_symmetric_binary_erasure(p, eps):
+    """
+    The doubly symmetric binary erasure source :cite:`maurer1999unconditionally`:
+    X and Y are uniform bits that agree with probability ``p``, and Eve sees
+    Z = XY with probability 1 - eps and the erasure symbol ``e`` otherwise.
+
+    With q = max(p, 1 - p), the two-way secret key agreement rate vanishes if
+    and only if eps <= (1 - q) / q :cite:`maurer1999unconditionally` (Theorem
+    14), the one-way rate if and only if eps <= 4 p (1 - p)
+    :cite:`gohari2017achieving` (Theorem 7), and the unique information of
+    either party with respect to Eve if and only if eps <= 2 (1 - q)
+    :cite:`banerjee2025unique`. For larger eps the rate is positive and, unless
+    eps = 1, unknown.
+
+    Parameters
+    ----------
+    p : float
+        The probability that X and Y agree, in [0, 1].
+    eps : float
+        The erasure probability, in [0, 1].
+
+    Returns
+    -------
+    dist : Distribution
+        The source, with its ``secret_rate`` attribute set when the rate is
+        known.
+    """
+    outcomes = []
+    pmf = []
+    for x, y in np.ndindex(2, 2):
+        pxy = (p if x == y else 1 - p) / 2
+        outcomes += [(str(x), str(y), f"{x}{y}"), (str(x), str(y), "e")]
+        pmf += [pxy * (1 - eps), pxy * eps]
+    dist = Distribution(outcomes, pmf)
+    q = max(p, 1 - p)
+    if eps <= (1 - q) / q:
+        dist.secret_rate = 0.0
+    elif eps == 1:
+        dist.secret_rate = 1 - _h(p)
     return dist

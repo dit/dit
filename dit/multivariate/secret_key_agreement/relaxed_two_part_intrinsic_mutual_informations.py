@@ -16,7 +16,20 @@ rate by the intrinsic mutual information :cite:`maurer1997intrinsic`,
     I[X : Y \\downarrow\\downarrow\\downarrow\\downarrow_r Z] =
         \\min_{p(j | xyz), p(\\overline{z} | z)} I[X : Y | J] + I[XY : J | \\overline{Z}]
 
-which lies between the two-part and the minimal intrinsic mutual informations.
+which equals the minimal intrinsic mutual information
+:math:`I[X : Y \\downarrow\\downarrow\\downarrow Z]`. Taking :math:`\\overline{Z} = Z`
+shows that it is at most that. Conversely, :math:`I[XY : J | \\overline{Z}]` is at
+least the unique information :math:`UI[XY : J \\setminus \\overline{Z}]` of
+Bertschinger et al. :cite:`bertschinger2014quantifying`, which can only decrease
+when :math:`\\overline{Z}` is replaced by Z, from which it is generated (Property
+P.8 of :cite:`banerjee2025unique`). The distribution attaining
+:math:`UI[XY : J \\setminus Z]` keeps the joint distributions of XYZ and of XYJ, so
+its channel :math:`p(j | xyz)` is feasible for the minimal intrinsic mutual
+information, with the same :math:`I[X : Y | J]` and with
+:math:`I[XY : J | Z] = UI[XY : J \\setminus Z]`.
+
+The optimizer starts from the optimum of the minimal intrinsic mutual
+information and searches over both channels, so numerically it is never larger.
 Unlike the two-part bound, it is a single joint minimization, so restricting
 the auxiliary alphabets or stopping at a local optimum can only loosen it.
 """
@@ -183,8 +196,9 @@ def relaxed_two_part_intrinsic_mutual_information(
 ):
     """
     Compute the relaxed two-part intrinsic mutual information, an upper bound
-    on the two-way secret key agreement rate that is never larger than the
-    minimal intrinsic mutual information.
+    on the two-way secret key agreement rate. It equals the minimal intrinsic
+    mutual information (see the module docstring), and numerically is never
+    larger, since its optimizer starts from that one's optimum.
 
     Parameters
     ----------
