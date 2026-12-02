@@ -380,10 +380,7 @@ def _curvature(pi_s, mu, kappa):
         return b @ b.T
 
     form_mu, form_kappa = form(mu), form(kappa)
-    try:
-        values, vectors = eigh(form_mu - form_kappa, form_mu + form_kappa + 1e-9 * np.eye(len(form_mu)))
-    except np.linalg.LinAlgError:
-        return 1.0, None
+    values, vectors = eigh(form_mu - form_kappa, form_mu + form_kappa + 1e-9 * np.eye(len(form_mu)))
     direction = sqrt_p * (basis @ vectors[:, 0])
     return values[0], direction / np.abs(direction).max()
 

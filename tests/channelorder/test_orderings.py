@@ -166,6 +166,23 @@ class TestMoreCapable:
 # ── Less noisy order ──────────────────────────────────────────────────────
 
 
+def broad_violation():
+    """
+    A more capable pair for which I(S;Y) - I(S;Z) curves down almost
+    everywhere; the best binary U gains about 0.0082 nats.
+    """
+    mu = np.array(
+        [
+            [0.470, 0.086, 0.171, 0.273],
+            [0.003, 0.251, 0.127, 0.619],
+            [0.094, 0.465, 0.129, 0.312],
+            [0.246, 0.006, 0.093, 0.655],
+        ]
+    )
+    kappa = np.array([[0.215, 0.126, 0.659], [0.246, 0.288, 0.466], [0.296, 0.456, 0.248], [0.238, 0.188, 0.574]])
+    return mu, kappa
+
+
 class TestLessNoisy:
     def test_identity_less_noisy(self):
         assert is_less_noisy(identity(2), bsc(0.3))
@@ -191,19 +208,14 @@ class TestLessNoisy:
         assert not is_less_noisy(erasure(4, 0.413), W)
 
     def test_failure_across_the_simplex(self):
-        # More capable, but I(S;Y) - I(S;Z) curves down almost everywhere, and
-        # a binary U gains about 0.008 nats.
-        mu = np.array(
-            [
-                [0.470, 0.086, 0.171, 0.273],
-                [0.003, 0.251, 0.127, 0.619],
-                [0.094, 0.465, 0.129, 0.312],
-                [0.246, 0.006, 0.093, 0.655],
-            ]
-        )
-        kappa = np.array([[0.215, 0.126, 0.659], [0.246, 0.288, 0.466], [0.296, 0.456, 0.248], [0.238, 0.188, 0.574]])
+        mu, kappa = broad_violation()
         assert is_more_capable(mu, kappa)
         assert not is_less_noisy(mu, kappa)
+
+    def test_tolerance(self):
+        mu, kappa = broad_violation()
+        assert not is_less_noisy(mu, kappa, atol=0.006)
+        assert is_less_noisy(mu, kappa, atol=0.009)
 
     def test_single_input(self):
         assert is_less_noisy(np.array([[0.3, 0.7]]), np.array([[0.5, 0.5]]))
