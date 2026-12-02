@@ -32,7 +32,7 @@ from dit.pid.distributions import bivariates
 
 RED = ((0,), (1,))
 
-# without ECOS (as on Windows CI) BROJA is computed by admUI, accurate to ~1e-5
+# without ECOS (as on Windows CI) BROJA is computed by the barrier method, accurate to ~1e-8
 ATOL = 1e-4
 
 

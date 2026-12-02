@@ -12,7 +12,7 @@ __all__ = (
     "select_broja_method",
 )
 
-_BROJA_METHODS = frozenset({"scipy", "admui", "cone", "auto"})
+_BROJA_METHODS = frozenset({"scipy", "admui", "barrier", "cone", "auto"})
 
 # how far, in bits, a solver's redundancy may exceed its upper bound, or differ between
 # the two sources, before the result counts as a failure (admUI is accurate to ~1e-5)
@@ -31,16 +31,18 @@ def select_broja_method(alphabet_sizes, method: str = "auto") -> str:
     """
     Choose a bivariate BROJA solver.
 
-    ``'auto'`` picks the exact exponential cone program when ECOS is installed, and
-    admUI otherwise. SLSQP (``'scipy'``) is only used when asked for: it often stops
-    short of the minimum, overstating the unique information.
+    ``'auto'`` picks the exponential cone program when ECOS is installed, and the log-barrier
+    interior-point method otherwise; both are accurate to 1e-6 bits or better. admUI
+    can converge very slowly when the optimum lies near the boundary of the polytope, and
+    SLSQP (``'scipy'``) often stops short of the minimum, overstating the unique information,
+    so they are only used when asked for, or when the other solvers fail.
 
     Parameters
     ----------
     alphabet_sizes : sequence of int
         Alphabet sizes on the coalesced (source0, source1, target) distribution.
     method : str
-        ``'scipy'``, ``'admui'``, ``'cone'``, or ``'auto'``.
+        ``'scipy'``, ``'admui'``, ``'barrier'``, ``'cone'``, or ``'auto'``.
     """
     if method not in _BROJA_METHODS:
         msg = f"Unknown BROJA method {method!r}; expected one of {sorted(_BROJA_METHODS)}."
@@ -52,7 +54,7 @@ def select_broja_method(alphabet_sizes, method: str = "auto") -> str:
             raise ImportError(msg)
         return method
 
-    return "cone" if ecos_available() else "admui"
+    return "cone" if ecos_available() else "barrier"
 
 
 def _uniques_from_optimizer(broja, pmf, sources):
@@ -130,6 +132,17 @@ def _solve_admui(d, sources, target, maxiter):
     return uniques, meta
 
 
+def _solve_barrier(d, sources, target):
+    from .broja_barrier import broja_barrier_solve
+
+    sources = list(sources)
+    target = list(target)
+    _, meta = broja_barrier_solve(d, sources, target)
+    uniques = {sources[0]: meta["ui_source0"], sources[1]: meta["ui_source1"]}
+    meta = {**meta, "method": "barrier"}
+    return uniques, meta
+
+
 def _solve_cone(d, sources, target, **ecos_kwargs):
     from .broja_cone import broja_cone_solve
 
@@ -143,7 +156,7 @@ def _solve_cone(d, sources, target, **ecos_kwargs):
 
 def _methods_fallback_chain(primary: str) -> list[str]:
     """The primary method, then the others from the most reliable to the least."""
-    order = ["cone", "admui", "scipy"] if ecos_available() else ["admui", "scipy"]
+    order = ["cone", "barrier", "admui", "scipy"] if ecos_available() else ["barrier", "admui", "scipy"]
     return [primary] + [meth for meth in order if meth != primary]
 
 
@@ -169,7 +182,8 @@ def broja_solve_bivariate(d, sources, target, *, maxiter=1000, method="auto", rn
 
     If a solver raises, the next most reliable one is tried. admUI returns its last
     iterate, which matches the marginals, even if it has not converged within
-    `maxiter` iterations.
+    `maxiter` iterations. The barrier method's result also matches the marginals, and is
+    kept whatever its certified gap, which ``meta['gap']`` reports in nats.
 
     Every result is checked against bounds that each BROJA solution satisfies (see
     `_guard`): a redundancy below the larger co-information of p and of
@@ -204,6 +218,8 @@ def broja_solve_bivariate(d, sources, target, *, maxiter=1000, method="auto", rn
                 uniques, meta = _solve_scipy(d, sources, target, maxiter, rng)
             elif meth == "admui":
                 uniques, meta = _solve_admui(d, sources, target, maxiter)
+            elif meth == "barrier":
+                uniques, meta = _solve_barrier(d, sources, target)
             elif meth == "cone":
                 uniques, meta = _solve_cone(d, sources, target, **ecos_kwargs)
                 if not meta.get("converged", True):

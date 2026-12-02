@@ -22,9 +22,12 @@ class PID_BROJA(BaseUniquePID):
     For two sources, ``method`` selects the bivariate solver:
 
     - ``'scipy'`` — SLSQP on the marginal-matching polytope, which can stop short of the minimum
-    - ``'admui'`` — alternating divergence minimization (:cite:`banerjee2017computing`)
+    - ``'admui'`` — alternating divergence minimization (:cite:`banerjee2017computing`), which can
+      converge very slowly when the optimum lies near the boundary of the polytope
+    - ``'barrier'`` — a log-barrier interior-point method (:cite:`boyd2004convex`), with a
+      certified bound on its error
     - ``'cone'`` — exponential cone program via ECOS (:cite:`makkeh2018broja`)
-    - ``'auto'`` — ``'cone'`` if ECOS is installed and ``'admui'`` otherwise, with fallbacks
+    - ``'auto'`` — ``'cone'`` if ECOS is installed and ``'barrier'`` otherwise, with fallbacks
 
     With more than two sources, the unique information of each source is its unique
     information in the bivariate decomposition of it and the union of the other sources,
@@ -51,7 +54,7 @@ class PID_BROJA(BaseUniquePID):
         maxiter : int
             Maximum iterations for scipy/admui solvers.
         method : str
-            Bivariate solver: ``'scipy'``, ``'admui'``, ``'cone'``, or ``'auto'``.
+            Bivariate solver: ``'scipy'``, ``'admui'``, ``'barrier'``, ``'cone'``, or ``'auto'``.
         rng : np.random.Generator, optional
             RNG for scipy restarts.
         **ecos_kwargs
