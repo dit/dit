@@ -412,9 +412,17 @@ def test_claims_corrections():
     assert str(PID_GK.claims()["*"]) == "✗!"
     assert str(PID_RR.claims()["LB"]) == "✗!"
     assert str(PID_RDR.claims()["BP"]) == "✗!"
+    assert str(PID_Proj.claims()["BP"]) == "✗!"
     assert not PID_GK(SAME).check("*")
     assert not PID_RR(bivariates["rdn xor"]).check("LB")
     check = PID_RDR(COPY, [[0], [1]], [2, 3]).check("BP")
+    assert not check
+    assert "must not vanish" in str(check)
+    # BSC(0.1) against BEC(0.3): the BSC's posteriors lie in the hull of the BEC's
+    proj = PID_Proj(LESS_NOISY)
+    assert proj.get_pi(((1,),)) == pytest.approx(0.0, abs=1e-9)
+    assert PID_BROJA(LESS_NOISY).get_pi(((1,),)) == pytest.approx(0.0245, abs=1e-3)
+    check = proj.check("BP")
     assert not check
     assert "must not vanish" in str(check)
 
@@ -529,6 +537,7 @@ COUNTEREXAMPLES = {
     ("PID_GK", "*"): (SAME, None, {}),
     ("PID_RR", "LB"): (bivariates["rdn xor"], None, {}),
     ("PID_RDR", "BP"): (COPY, TWO, {}),
+    ("PID_Proj", "BP"): (LESS_NOISY, None, {}),
     ("PID_GH", "M0"): (MAX_MIN, None, {}),
     ("PID_GH", "M1"): (MAX_MIN, None, {}),
     ("PID_CT", "M0"): (MAX_MIN, None, {}),

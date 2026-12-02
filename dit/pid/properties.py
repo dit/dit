@@ -1089,6 +1089,15 @@ _TABLE5_CORRECTIONS = {
         " only event by event (T = t against T != t), as for two correlated bits and a target copying both",
         "liardi2026landscape",
     ),
+    ("PID_Proj", "BP"): Claim(
+        False,
+        "!",
+        "only the 'if' direction holds: the unique information of X1 also vanishes when its posteriors p(t | x1)"
+        " lie in the convex hull of those of X0 and X0 is informative enough, as for a fair bit seen through"
+        " BSC(0.1) as X1 and BEC(0.3) as X0, though the BSC is not a garbling of the BEC; Theorem 22 of"
+        " Bertschinger et al. (2014), which claims both directions, is withdrawn in Remark 2 of Banerjee (2025)",
+        "liardi2026landscape",
+    ),
     ("PID_GH", "M0"): Claim(
         False,
         "!",
