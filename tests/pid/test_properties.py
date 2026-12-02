@@ -25,6 +25,7 @@ from dit.pid import (
     PID_SX,
     PID_WB,
     PID_Deg,
+    PID_Delta,
     PID_dep,
     PID_Do,
     PID_HiFi,
@@ -427,6 +428,18 @@ def test_claims_corrections():
     assert "must not vanish" in str(check)
 
 
+def test_claims_delta():
+    """
+    PID_Delta is the UI construction of the weighted output KL deficiency (Proposition 5 of
+    Banerjee 2025), which is at most the BROJA unique information and vanishes with it
+    (Lemma 8 and Proposition 6 there).
+    """
+    claims = PID_Delta.claims()
+    for key in ("*", "BP", "GP", "LP0", "LP", "M0", "IID", "ID", "SE", "LB", "TE", "M1"):
+        assert claims[key].holds is True, key
+    assert claims["BP"].source == claims["LP0"].source == "banerjee2025unique"
+
+
 def test_claims_degradation():
     """
     PID_Deg is the measure of PID_Prec, so it takes the claims for I_prec.
@@ -635,7 +648,6 @@ SLOW = {
     "PID_MC",
     "PID_LN",
     "PID_IPID",
-    "PID_Delta",
     "PID_DeltaLambda",
 }
 

@@ -504,28 +504,31 @@ def weighted_output_kl_deficiency(mu, kappa, pi):
 
     Notes
     -----
-    Convex in ``lambda`` and solved via multi-start optimization.
     Related to the Blackwell order: equals zero iff ``mu`` output-degrades
-    to ``kappa``.
+    to ``kappa``.  The divergence is convex in ``lambda``, and minimizing
+    it is maximizing the likelihood of the weights ``pi(s) kappa_s(y)``
+    under the channel ``mu`` followed by ``lambda``, whose EM fixed point is
+
+    .. math::
+        \lambda(y|z) \leftarrow \lambda(y|z)\, g(z, y) / \sum_{y'} \lambda(y'|z)\, g(z, y'),
+        \qquad g(z, y) = \sum_s \pi(s)\, \kappa_s(y)\, \mu_s(z) / (\lambda \circ \mu_s)(y).
+
+    The minimum is found by SLSQP from a few EM steps, then polished by
+    EM, which never increases the divergence, until the Frank-Wolfe bound
+    on the excess, :math:`\sum_z [\max_y g(z, y) - \sum_y \lambda(y|z)\, g(z, y)]`,
+    is below :math:`10^{-12}` nats.  Entries that SLSQP sets to zero are
+    restored to a tiny weight first, since EM cannot revive them.
     """
     mu = channel_matrix(mu)
     kappa = channel_matrix(kappa)
     pi = np.asarray(pi, dtype=float)
-    n_s, n_z = mu.shape
-    _, n_y = kappa.shape
-
-    def objective(params):
-        lam = _params_to_stochastic(params, n_z, n_y)
-        total = 0.0
-        for s in range(n_s):
-            if pi[s] < 1e-300:
-                continue
-            q = mu[s] @ lam
-            kl = _kl_divergence_vec(kappa[s], q)
-            total += pi[s] * kl
-        return total
-
-    return _optimize_over_stochastic(objective, n_z, n_y, nstarts=15)
+    weights = pi[:, None] * kappa
+    support = weights > 1e-300
+    lam, _ = _output_garbling(mu, weights)
+    q = (mu @ lam)[support]
+    if (q <= 0).any():  # pragma: no cover
+        return np.inf
+    return max(0.0, float(np.sum(weights[support] * np.log2(kappa[support] / q))))
 
 
 def weighted_input_kl_deficiency(mu_bar, kappa_bar, pi):
@@ -554,26 +557,26 @@ def weighted_input_kl_deficiency(mu_bar, kappa_bar, pi):
     Returns
     -------
     float
+
+    Notes
+    -----
+    The minimum separates over ``y``: each row ``kappa_bar[y]`` is
+    replaced by its reverse I-projection onto the convex hull of the rows
+    of ``mu_bar``, the projection behind the redundancy of Harder et al.
+    (:class:`~dit.pid.PID_Proj`); so :math:`I(S : Y) - \delta^\pi_i` is their
+    projected information (Proposition 8 of :cite:`banerjee2025unique`).
     """
     mu_bar = channel_matrix(mu_bar)
     kappa_bar = channel_matrix(kappa_bar)
     pi = np.asarray(pi, dtype=float)
-    n_z, n_s = mu_bar.shape
-    n_y, _ = kappa_bar.shape
-
-    def objective(params):
-        # lambda_bar: P(Z|Y), shape (n_y, n_z)
-        lam_bar = _params_to_stochastic(params, n_y, n_z)
-        total = 0.0
-        for y in range(n_y):
-            if pi[y] < 1e-300:
-                continue
-            q = lam_bar[y] @ mu_bar  # (n_s,)
-            kl = _kl_divergence_vec(kappa_bar[y], q)
-            total += pi[y] * kl
-        return total
-
-    return _optimize_over_stochastic(objective, n_y, n_z, nstarts=15)
+    total = 0.0
+    for weight, row in zip(pi, kappa_bar, strict=True):
+        if weight <= 1e-300:
+            continue
+        if not mu_bar[:, row > 0].any(axis=0).all():
+            return np.inf
+        total += weight * _kl_divergence_vec(row, _reverse_projection(row, mu_bar))
+    return max(0.0, total)
 
 
 # ── Joint distribution convenience wrappers ────────────────────────────────
@@ -608,6 +611,135 @@ def weighted_output_kl_deficiency_joint(dist, S, Y, Z):
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────
+
+
+def _reverse_projection(p, domain, tol=1e-12):
+    """
+    The distribution in the convex hull of the rows of `domain` closest to `p`:
+    :math:`\\arg\\min_{q \\in C_{cl}(\\text{domain})} D(p \\| q)`.
+
+    The divergence is convex in the weights w of q = w @ domain, with gradient -c, where
+    c_j = sum_z p(z) domain[j, z] / q(z). It is minimized by SLSQP from a few steps of the
+    EM fixed point w_j <- w_j c_j, and then polished by that fixed point, which never
+    increases it. Since sum_j w_j c_j = 1, convexity bounds the excess divergence by
+    max_j c_j - 1. The EM fixed point alone converges slowly when the minimum lies on a
+    face of the hull that some other row touches tangentially.
+
+    Parameters
+    ----------
+    p : np.ndarray
+        The distribution to project.
+    domain : np.ndarray
+        The distributions spanning the convex hull, one per row.
+    tol : float
+        The bound on the excess divergence, in nats, at which to stop polishing.
+
+    Returns
+    -------
+    q : np.ndarray
+        The projection of `p`.
+    """
+    support = p > 0
+    p_s, domain_s = p[support], domain[:, support]
+
+    def divergence(w):
+        return -np.sum(p_s * np.log(w @ domain_s))
+
+    def gradient(w):
+        return -(domain_s @ (p_s / (w @ domain_s)))
+
+    def em(w, steps):
+        for _ in range(steps):
+            ratios = domain_s @ (p_s / (w @ domain_s))
+            if ratios.max() - 1 <= tol:
+                break
+            w = w * ratios
+            w /= w.sum()
+        return w
+
+    start = em(np.full(len(domain), 1 / len(domain)), 20)
+    res = minimize(
+        divergence,
+        start,
+        jac=gradient,
+        method="SLSQP",
+        bounds=[(0, 1)] * len(domain),
+        constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1, "jac": lambda w: np.ones_like(w)}],
+        options={"ftol": 1e-16, "maxiter": 500},
+    )
+    weights = np.clip(res.x, 0, None)
+    weights = weights / weights.sum() if weights.sum() > 0 else start
+    if not np.isfinite(divergence(weights)) or divergence(weights) > divergence(start):
+        weights = start
+    weights = em(weights, 2000)
+    return weights @ domain
+
+
+def _garbling_gradient(mu, weights, support, lam):
+    """
+    The gradient g(z, y) = sum_s weights(s, y) mu(s, z) / (mu @ lam)(s, y) of the
+    log-likelihood sum_{s, y} weights(s, y) log (mu @ lam)(s, y) in `lam`.
+    """
+    q = mu @ lam
+    ratio = np.zeros_like(q)
+    ratio[support] = weights[support] / q[support]
+    return mu.T @ ratio
+
+
+def _garbling_em(mu, weights, support, lam, steps, tol):
+    """
+    At most `steps` steps of the EM fixed point for the garbling `lam`, stopping once
+    the Frank-Wolfe bound on the excess divergence is at most `tol` nats. Returns the
+    garbling and that bound.
+    """
+    for _ in range(steps):
+        g = _garbling_gradient(mu, weights, support, lam)
+        counts = (lam * g).sum(axis=1)
+        if np.sum(g.max(axis=1) - counts) <= tol:
+            break
+        used = counts > 0
+        lam = lam.copy()
+        lam[used] = lam[used] * g[used] / counts[used, None]
+    g = _garbling_gradient(mu, weights, support, lam)
+    gap = float(np.sum(g.max(axis=1) - (lam * g).sum(axis=1)))
+    return lam, gap
+
+
+def _output_garbling(mu, weights, tol=1e-12):
+    """
+    The garbling `lam`, of shape (|Z|, |Y|), that maximizes the log-likelihood
+    sum_{s, y} weights(s, y) log (mu @ lam)(s, y), and the Frank-Wolfe bound on the
+    excess of its divergence, in nats (see :func:`weighted_output_kl_deficiency`).
+    """
+    n_z, n_y = mu.shape[1], weights.shape[1]
+    support = weights > 1e-300
+    rows = np.kron(np.eye(n_z), np.ones(n_y))
+
+    def objective(x):
+        q = (mu @ x.reshape(n_z, n_y))[support]
+        return -float(np.sum(weights[support] * np.log(np.maximum(q, 1e-300))))
+
+    def gradient(x):
+        return -_garbling_gradient(mu, weights, support, x.reshape(n_z, n_y)).ravel()
+
+    start, _ = _garbling_em(mu, weights, support, np.full((n_z, n_y), 1 / n_y), 20, tol)
+    res = minimize(
+        objective,
+        start.ravel(),
+        jac=gradient,
+        method="SLSQP",
+        bounds=[(0, 1)] * (n_z * n_y),
+        constraints=[{"type": "eq", "fun": lambda x: rows @ x - 1, "jac": lambda x: rows}],
+        options={"ftol": 1e-16, "maxiter": 500},
+    )
+    lam = np.clip(res.x.reshape(n_z, n_y), 0, None)
+    sums = lam.sum(axis=1, keepdims=True)
+    lam = np.where(sums > 0, lam / np.where(sums > 0, sums, 1), start)
+    # keep the start unless SLSQP improved on it; a nan objective counts as no improvement
+    lam = min((lam, start), key=lambda x: np.nan_to_num(objective(x.ravel()), nan=np.inf))
+    # EM keeps zero entries at zero, so give each a tiny weight that it can grow from
+    lam = (1 - 1e-10) * lam + 1e-10 / n_y
+    return _garbling_em(mu, weights, support, lam, 10_000, tol)
 
 
 def _params_to_stochastic(params, n_rows, n_cols):

@@ -63,6 +63,18 @@ def test_pid_delta_unique_copy():
     assert pid[((0,), (1,))] == pytest.approx(0.0, abs=1e-4)
 
 
+def test_pid_delta_blackwell_equivalent():
+    """
+    On 'pnt. unq.' each source garbles into the other, so both deficiencies vanish. The solver
+    finds them to within 1e-10, rather than leaving a residual above the tolerance of the
+    Blackwell property check.
+    """
+    pid = PID_Delta(bivariates["pnt. unq."])
+    assert pid[((0,),)] == pytest.approx(0.0, abs=1e-10)
+    assert pid[((1,),)] == pytest.approx(0.0, abs=1e-10)
+    assert pid.check("BP")
+
+
 AND3 = Distribution(["0000", "0010", "0100", "0110", "1000", "1010", "1100", "1111"], [1 / 8] * 8)
 
 

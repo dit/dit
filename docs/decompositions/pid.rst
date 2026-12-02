@@ -758,7 +758,7 @@ The :math:`\delta`-PID of Banerjee, Olbrich, Jost & Rauh :cite:`banerjee2018uniq
 
    \delta(Y : X_0 \setminus X_1) = \inf_{P(X_0'|X_1)} \mathbb{E}_{Y}\!\left[ \DKL{P(X_0|Y) \;\|\; P(X_0'|X_1) \circ P(X_1|Y)} \right]
 
-Redundancy is then min-symmetrized across the two sources.
+Redundancy is then min-symmetrized across the two sources. This is the UI construction of the deficiency (Proposition 5 of :cite:`banerjee2025unique`), so the decomposition is nonnegative, and since the deficiency is at most the unique information of :math:`\Ibroja{\bullet}` and vanishes exactly when it does, a unique information vanishes exactly when its source is Blackwell inferior to the other (Lemma 8 and Proposition 6 there).
 
 .. autoclass:: PID_Delta
    :no-index:

@@ -6,6 +6,10 @@ import numpy as np
 import pytest
 
 from dit.channelorder.deficiency import (
+    _kl_divergence_vec,
+    _optimize_over_stochastic,
+    _output_garbling,
+    _params_to_stochastic,
     le_cam_deficiency,
     le_cam_distance,
     output_kl_deficiency,
@@ -18,6 +22,14 @@ from dit.channelorder.deficiency import (
 from dit.exceptions import ditException
 
 # ── Helpers ────────────────────────────────────────────────────────────────
+
+
+def multistart(rows, cols, divergence):
+    """
+    The smallest divergence(lam) found by multistart L-BFGS over softmax-parametrized
+    row-stochastic matrices lam of shape (rows, cols), the former solver.
+    """
+    return _optimize_over_stochastic(lambda x: divergence(_params_to_stochastic(x, rows, cols)), rows, cols)
 
 
 def bsc(p):
@@ -159,7 +171,33 @@ class TestWeightedOutputKLDeficiency:
     def test_zero_when_degraded(self):
         pi = np.array([0.5, 0.5])
         d = weighted_output_kl_deficiency(identity(2), bsc(0.3), pi)
-        assert d == pytest.approx(0.0, abs=1e-5)
+        assert d == pytest.approx(0.0, abs=1e-10)
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_zero_for_garblings(self, seed):
+        # kappa is mu followed by a garbling, with a deterministic row so that the minimum
+        # lies on the boundary, where the former multistart left residuals near 1e-5
+        rng = np.random.default_rng(seed)
+        mu = rng.dirichlet(np.ones(3), size=3)
+        garbling = rng.dirichlet(np.ones(2), size=3)
+        garbling[0] = [1.0, 0.0]
+        pi = rng.dirichlet(np.ones(3))
+        assert weighted_output_kl_deficiency(mu, mu @ garbling, pi) == pytest.approx(0.0, abs=1e-10)
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_certified_minimum(self, seed):
+        # the Frank-Wolfe bound certifies the minimum, and the former multistart never beats it
+        rng = np.random.default_rng(seed)
+        mu = rng.dirichlet(np.ones(3) * 0.5, size=3)
+        kappa = rng.dirichlet(np.ones(4) * 0.5, size=3)
+        pi = rng.dirichlet(np.ones(3))
+        _, gap = _output_garbling(mu, pi[:, None] * kappa)
+        assert gap <= 1e-12
+
+        def divergence(lam):
+            return sum(pi[s] * _kl_divergence_vec(kappa[s], mu[s] @ lam) for s in range(3))
+
+        assert weighted_output_kl_deficiency(mu, kappa, pi) <= multistart(3, 4, divergence) + 1e-12
 
     def test_nonneg(self):
         pi = np.array([0.4, 0.6])
@@ -202,7 +240,25 @@ class TestWeightedInputKLDeficiency:
         kappa_bar = lam @ mu_bar
         pi_y = np.array([0.5, 0.5])
         d = weighted_input_kl_deficiency(mu_bar, kappa_bar, pi_y)
-        assert d == pytest.approx(0.0, abs=1e-4)
+        assert d == pytest.approx(0.0, abs=1e-10)
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_never_above_multistart(self, seed):
+        # the minimum separates into one reverse I-projection per output
+        rng = np.random.default_rng(seed)
+        mu_bar = rng.dirichlet(np.ones(3) * 0.5, size=3)
+        kappa_bar = rng.dirichlet(np.ones(3) * 0.5, size=2)
+        pi_y = rng.dirichlet(np.ones(2))
+
+        def divergence(lam):
+            return sum(pi_y[y] * _kl_divergence_vec(kappa_bar[y], lam[y] @ mu_bar) for y in range(2))
+
+        assert weighted_input_kl_deficiency(mu_bar, kappa_bar, pi_y) <= multistart(2, 3, divergence) + 1e-12
+
+    def test_infinite_outside_support(self):
+        # no mixture of the rows of mu_bar reaches the second input
+        d = weighted_input_kl_deficiency(np.array([[1.0, 0.0]]), np.array([[0.5, 0.5]]), np.array([1.0]))
+        assert d == np.inf
 
     def test_zero_weight_output_ignored(self):
         # An output with zero weight is skipped during the inner sum.
@@ -235,4 +291,4 @@ class TestJointConvenience:
 
         d = Distribution(outcomes, pmf, rv_names=["S", "Z", "Y"])
         val = weighted_output_kl_deficiency_joint(d, ["S"], ["Y"], ["Z"])
-        assert val == pytest.approx(0.0, abs=1e-4)
+        assert val == pytest.approx(0.0, abs=1e-10)
