@@ -4,7 +4,7 @@ Tests for dit.pid.ibroja.
 
 import numpy as np
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import assume, example, given, settings
 from hypothesis.strategies import booleans, composite, floats, lists, one_of
 
 from dit import Distribution
@@ -34,7 +34,7 @@ def _coupling(d):
 
 
 @pytest.mark.flaky(reruns=5)
-@pytest.mark.parametrize("method", ["scipy", "admui", "auto"])
+@pytest.mark.parametrize("method", ["scipy", "admui", "barrier", "auto"])
 def test_pid_broja1_method(method):
     """
     Test ibroja on a generic distribution across bivariate solvers.
@@ -111,7 +111,7 @@ def test_broja_optimizer_free_entries():
 
 
 @pytest.mark.flaky(reruns=5)
-@pytest.mark.parametrize("method", ["scipy", "admui", "auto"])
+@pytest.mark.parametrize("method", ["scipy", "admui", "barrier", "auto"])
 def test_pid_broja_coupling(method):
     """
     BROJA only depends on the source-target marginals, so the coupling of AND has no
@@ -139,7 +139,7 @@ def test_broja_optimizer_free_entries_w():
 
 
 @pytest.mark.flaky(reruns=5)
-@pytest.mark.parametrize("method", ["scipy", "admui", "auto"])
+@pytest.mark.parametrize("method", ["scipy", "admui", "barrier", "auto"])
 def test_pid_broja_w(method):
     """
     W has no unique information: given Y = 0 the sources can be coupled to agree, which
@@ -176,20 +176,32 @@ def sparse_distributions(draw):
     return Distribution.from_ndarray(pmf / pmf.sum())
 
 
+# X1 = 1 - X0, and p(y = 0 | x0) is 0.162 or 0.184. The optimum for its source-target marginals
+# keeps X1 = 1 - X0, so in the coupling, whose sources are independent given Y, the pairs with
+# x0 = x1 must lose their mass. admUI removes less than 0.1% of it per iteration, and after its
+# 1000 iterations gave unique informations of 2e-4 bits instead of 0.
+SLOW_ADMUI = Distribution(
+    ["010", "011", "100", "101"],
+    [0.09698366547241637, 0.5011607483439499, 0.07384842218741997, 0.3280071639962139],
+)
+
+
 @pytest.mark.flaky(reruns=2)
-@pytest.mark.parametrize("method", ["scipy", "admui", "auto"])
+@pytest.mark.parametrize("method", ["scipy", "admui", "barrier", "auto"])
 @settings(max_examples=40, deadline=None)
 @given(dist=one_of(distributions(alphabets=(2, 2, 2), nondegenerate=True), sparse_distributions()))
+@example(dist=SLOW_ADMUI)
 def test_pid_broja_depends_on_marginals(method, dist):
     """
     BROJA depends only on the source-target marginals, so a distribution and its
     coupling p(y) p(x0 | y) p(x1 | y) have the same unique informations, and neither
-    has negative atoms. SLSQP can stop a few millibits short of the minimum, so its
-    tolerance is looser; the indexing bug it guards against was off by tenths of a bit.
+    has negative atoms. SLSQP can stop a few millibits short of the minimum, and admUI
+    can be 2e-4 bits off after its 1000 iterations, so their tolerances are looser; the
+    indexing bug the test guards against was off by tenths of a bit.
     """
     pid = PID_BROJA(dist, method=method)
     coupled = PID_BROJA(_coupling(dist), method=method)
-    tol = 1e-2 if method == "scipy" else 1e-4
+    tol = {"scipy": 1e-2, "admui": 1e-3}.get(method, 1e-4)
     for atom in [((0,),), ((1,),)]:
         assert pid[atom] == pytest.approx(coupled[atom], abs=tol)
     assert pid.nonnegative
@@ -199,14 +211,28 @@ def test_pid_broja_depends_on_marginals(method, dist):
 def test_pid_broja_default_solver():
     """
     SLSQP can stop well short of the minimum. Here it gives unique informations of 0.154
-    and 0.190, the first above I(X0 : Y) = 0.018, while the exact cone program and admUI
-    give 0 and 0.036. So 'auto' does not use it.
+    and 0.190, the first above I(X0 : Y) = 0.018, while the exact cone program, the barrier
+    method and admUI give 0 and 0.036. So 'auto' does not use it.
     """
     d = Distribution(["000", "001", "100", "110", "111"], [3 / 13, 2 / 13, 4 / 13, 2 / 13, 2 / 13])
     pid = PID_BROJA(d)
     assert pid[((0,),)] == pytest.approx(0.0, abs=1e-4)
     assert pid[((1,),)] == pytest.approx(0.035934, abs=1e-4)
-    assert broja_method.select_broja_method([2, 2, 2]) == ("cone" if broja_method.ecos_available() else "admui")
+    assert broja_method.select_broja_method([2, 2, 2]) == ("cone" if broja_method.ecos_available() else "barrier")
+
+
+def test_pid_broja_slow_admui():
+    """
+    The barrier method finds that neither source of the coupling of SLOW_ADMUI has unique
+    information, certifying the result to within 1e-9 nats, in fewer than 200 Newton steps;
+    admUI needs about 18,000 iterations.
+    """
+    uniques, meta = broja_method.broja_solve_bivariate(_coupling(SLOW_ADMUI), [(0,), (1,)], (2,), method="barrier")
+    assert meta["method"] == "barrier"
+    assert meta["gap"] <= 1e-9
+    assert meta["newton_steps"] < 200
+    assert uniques[(0,)] == pytest.approx(0.0, abs=1e-9)
+    assert uniques[(1,)] == pytest.approx(0.0, abs=1e-9)
 
 
 def test_broja_unconverged_admui(monkeypatch):
@@ -228,8 +254,8 @@ def test_broja_unconverged_admui(monkeypatch):
 
 def test_pid_broja_three_sources_without_ecos(monkeypatch):
     """
-    Without ECOS, as on CI, the unique informations of three sources are computed by admUI,
-    and the decomposition is consistent.
+    Without ECOS, as on Windows CI, the unique informations of three sources are computed by
+    the barrier method, and the decomposition is consistent.
     """
 
     def no_cone(*args, **kwargs):  # pragma: no cover
@@ -263,7 +289,7 @@ def test_pid_broja_unknown_option():
         broja_method.broja_solve_bivariate(bivariates["and"], [(0,), (1,)], (2,), feastl=1e-10)
 
 
-@pytest.mark.parametrize("method", ["admui", "scipy"])
+@pytest.mark.parametrize("method", ["admui", "barrier", "scipy"])
 def test_broja_keeps_small_probabilities(method):
     """
     The 1.7e-6 outcome 001 splits into two 8e-7 entries of the optimal distribution.

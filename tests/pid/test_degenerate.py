@@ -71,7 +71,7 @@ INCONSISTENT = {PID_SKAR_nw, PID_SKAR_owa, PID_SKAR_owb, PID_SKAR_tw, PID_RA, PI
 # they fail subset equality (I_do, and I_ME* which equals it)
 NOT_SUBSET_EQUAL = {PID_Do, PID_MES}
 
-# without ECOS (as on CI) BROJA is computed by admUI, whose last iterate is accurate to ~1e-5
+# without ECOS (as on Windows CI) BROJA is computed by the barrier method, accurate to ~1e-8
 ATOL = {
     PID_MC: 1e-3,
     PID_LN: 1e-3,

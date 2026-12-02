@@ -211,7 +211,7 @@ Each measure is a class, constructed from a distribution and, optionally, the so
      - nonconvex optimization from several starting points
    * - :class:`PID_BROJA`
      - unique information
-     - convex optimization (exponential cone or admUI)
+     - convex optimization (exponential cone, log barrier, or admUI)
    * - :class:`PID_dep`, :class:`PID_RA`
      - unique information
      - maximum entropy
@@ -343,9 +343,10 @@ In a very intuitive effort, Bertschinger et al (henceforth BROJA) :cite:`bertsch
 For bivariate sources (two inputs), ``PID_BROJA`` accepts a ``method`` keyword selecting how the marginal-matching optimization is solved:
 
 * ``'scipy'`` — SLSQP on the free joint pmf parameters. It can stop well short of the minimum, overstating the unique information, so ``'auto'`` does not use it.
-* ``'admui'`` — alternating divergence minimization :cite:`banerjee2017computing`. If it has not converged within ``maxiter`` iterations, its last iterate, which matches the marginals, is used.
+* ``'admui'`` — alternating divergence minimization :cite:`banerjee2017computing`. If it has not converged within ``maxiter`` iterations, its last iterate, which matches the marginals, is used. It can converge very slowly when the optimum lies near the boundary of :math:`\Delta`: on one distribution whose sources determine each other, its unique informations were still 2e-4 bits off after 1000 iterations, and took almost 18,000 to converge.
+* ``'barrier'`` — a log-barrier interior-point method :cite:`boyd2004convex`. Starting from :math:`p(y)\,p(x_0|y)\,p(x_1|y)`, Newton steps that keep the marginals minimize :math:`-\H{Y | X_0, X_1}` plus a logarithmic barrier whose weight shrinks to zero, which converges quadratically wherever the optimum lies. A dual solution certifies the result, typically to within 1e-12 nats.
 * ``'cone'`` — exponential cone program solved with ECOS :cite:`makkeh2018broja` (requires ``pip install dit[broja]``).
-* ``'auto'`` (the default) — picks ``cone`` if ECOS is installed and ``admui`` otherwise, falling back to the other methods if a solver fails.
+* ``'auto'`` (the default) — picks ``cone`` if ECOS is installed and ``barrier`` otherwise, falling back to the other methods if a solver fails.
 
 Every result is checked against bounds that each BROJA solution satisfies. The distribution itself and :math:`q = p(y)\,p(x_0|y)\,p(x_1|y)` share its source-target marginals, so the larger of their co-informations bounds the redundancy from below :cite:`vansanten2026between`; a result below it is raised to it. A redundancy above :math:`\min_i \I{X_i : Y}`, or one that differs between the two sources, is treated as a failure of that solver, and the next one is tried.
 
