@@ -952,6 +952,8 @@ One can associate :ref:`Secret Key Agreement` rates with unique informations :ci
 - only the target communicates
 - both the source and the target communicate
 
+The unique information of :math:`\Ibroja{\bullet}` lies between these rates: by Theorem 9 of :cite:`banerjee2025unique`, it is at least the one-way rate from the target, :math:`\operatorname{S}[X_i \leftarrow Y || X_j]`, and at most the :ref:`minimal intrinsic mutual information` of :math:`X_i` and :math:`Y` given :math:`X_j`. It does not bound the two-way rate: in the ``erasure_satellite`` source of ``dit.example_dists.intrinsic``, every unique information vanishes, while the two-way rate is :math:`\epsilon (1 - \epsilon)^2`.
+
 No Communication
 ^^^^^^^^^^^^^^^^
 

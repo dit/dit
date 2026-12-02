@@ -15,6 +15,8 @@ from dit.example_dists.intrinsic import (
     chitambar_bob_speaks,
     chitambar_two_way,
     deterministic_erasure_source,
+    doubly_symmetric_binary_erasure,
+    erasure_satellite,
     gisin_wolf,
     intrinsic_1,
     intrinsic_2,
@@ -30,8 +32,10 @@ from dit.multivariate.secret_key_agreement import (
     lower_intrinsic_mutual_information,
     necessary_intrinsic_mutual_information,
     one_way_skar,
+    two_way_skar,
     upper_intrinsic_mutual_information,
 )
+from dit.pid import PID_BROJA
 
 crossover = st.floats(min_value=0.0, max_value=0.5)
 
@@ -177,6 +181,46 @@ def test_gisin_wolf_unknown(alpha):
     assert not hasattr(gisin_wolf(alpha), "secret_rate")
 
 
+@pytest.mark.parametrize(
+    ("eps", "two_way", "unique", "one_way"),
+    [
+        (0.60, False, False, False),
+        (0.70, True, False, False),
+        (0.78, True, False, False),
+        (0.82, True, True, False),
+        (0.95, True, True, False),
+        (0.97, True, True, True),
+    ],
+)
+def test_doubly_symmetric_binary_erasure(eps, two_way, unique, one_way):
+    """
+    For p = 0.6, the intrinsic mutual information, and with it the two-way rate,
+    vanishes exactly when eps <= (1 - p) / p = 2/3; the unique information of Bob
+    when eps <= 2 (1 - p) = 0.8; and the one-way rate when eps <= 4 p (1 - p) = 0.96.
+    """
+    d = doubly_symmetric_binary_erasure(0.6, eps)
+    assert hasattr(d, "secret_rate") != two_way
+    assert (intrinsic_mutual_information(d, [[0], [1]], [2], rng=0) > 1e-6) == two_way
+    assert (PID_BROJA(d, [[1], [2]], [0]).get_pi(((1,),)) > 1e-6) == unique
+    assert (one_way_skar(d, [0], [1], [2]) > 1e-6) == one_way
+
+
+@pytest.mark.parametrize("eps", [0.3, 0.5])
+def test_erasure_satellite(eps):
+    """
+    Two-way communication reaches I[X:Y|Z] = eps (1 - eps)^2, while the one-way
+    rates and the unique information of Bob vanish: the unique information is no
+    upper bound on the two-way rate.
+    """
+    d = erasure_satellite(eps)
+    rate = d.secret_rate
+    assert total_correlation(d, [[0], [1]], [2]) == pytest.approx(rate, abs=1e-9)
+    assert two_way_skar(d, [[0], [1]], [2]) == pytest.approx(rate, abs=1e-6)
+    assert one_way_skar(d, [0], [1], [2]) == pytest.approx(0.0, abs=1e-6)
+    assert one_way_skar(d, [1], [0], [2]) == pytest.approx(0.0, abs=1e-6)
+    assert PID_BROJA(d, [[1], [2]], [0]).get_pi(((1,),)) == pytest.approx(0.0, abs=1e-5)
+
+
 _sources = [
     intrinsic_1,
     intrinsic_2,
@@ -188,6 +232,9 @@ _sources = [
     james_problem,
     reversely_degraded(0.1, 0.2, 0.15, 0.1),
     gisin_wolf(2.5),
+    doubly_symmetric_binary_erasure(0.6, 0.6),
+    doubly_symmetric_binary_erasure(0.6, 1.0),
+    erasure_satellite(0.3),
 ]
 
 _lower_bounds = [

@@ -664,6 +664,17 @@ def test_counterexamples_complete():
                 assert (measure, key) in listed, (measure, key)
 
 
+def test_blackwell_property_excludes_target_monotonicity():
+    """
+    No decomposition of two sources has both the Blackwell property and target
+    monotonicity, the left monotonicity of Rauh et al. (Proposition 14 of
+    Banerjee 2025), so no measure claims both.
+    """
+    for measure, claims in _CLAIMS.items():
+        bp, tm = claims.get("BP"), claims.get("TM")
+        assert not (bp and bp.holds and tm and tm.holds), measure
+
+
 @pytest.mark.parametrize(
     ("measure", "key"),
     [pytest.param(*k, marks=pytest.mark.slow) if k[0] in SLOW else k for k in COUNTEREXAMPLES],

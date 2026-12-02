@@ -5,6 +5,7 @@ Unit tests for dit.channelorder.deficiency.
 import numpy as np
 import pytest
 
+from dit.channelorder._utils import reverse_channels_from_joint
 from dit.channelorder.deficiency import (
     _kl_divergence_vec,
     _optimize_over_stochastic,
@@ -20,6 +21,9 @@ from dit.channelorder.deficiency import (
     weighted_output_kl_deficiency_joint,
 )
 from dit.exceptions import ditException
+from dit.multivariate import coinformation
+from dit.pid.distributions import bivariates
+from dit.pid.measures.iproj import projected_information
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -266,6 +270,16 @@ class TestWeightedInputKLDeficiency:
         kappa_bar = np.array([[0.6, 0.4], [0.4, 0.6]])
         d = weighted_input_kl_deficiency(mu_bar, kappa_bar, np.array([1.0, 0.0]))
         assert d >= -1e-10
+
+    @pytest.mark.parametrize("name", sorted(bivariates))
+    def test_projected_information(self, name):
+        # Proposition 8 of Banerjee (2025): the projected information of Harder et al. is
+        # I(T : X0) less the weighted input deficiency of X0 with respect to X1
+        dist = bivariates[name]
+        for x0, x1 in [(0, 1), (1, 0)]:
+            kappa_bar, mu_bar, pi, _ = reverse_channels_from_joint(dist, [2], [x0], [x1])
+            expected = coinformation(dist, [[x0], [2]]) - weighted_input_kl_deficiency(mu_bar, kappa_bar, pi)
+            assert projected_information(dist, [x0], [x1], [2]) == pytest.approx(expected, abs=1e-10)
 
 
 # ── Joint distribution convenience ────────────────────────────────────────
