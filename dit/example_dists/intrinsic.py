@@ -3,6 +3,8 @@ Distributions useful for illustrating the behavior of the various intrinsic
 measures.
 """
 
+from itertools import product
+
 import numpy as np
 
 from ..distribution import Distribution
@@ -20,6 +22,8 @@ __all__ = (
     "james_problem",
     "reversely_degraded",
     "gisin_wolf",
+    "doubly_symmetric_binary_erasure",
+    "erasure_satellite",
 )
 
 
@@ -210,4 +214,80 @@ def gisin_wolf(alpha):
     dist = Distribution(outcomes, pmf)
     if 2 <= alpha <= 3:
         dist.secret_rate = 0.0
+    return dist
+
+
+def doubly_symmetric_binary_erasure(p, eps):
+    """
+    The doubly symmetric binary erasure source :cite:`maurer1999unconditionally`:
+    X and Y are uniform bits that agree with probability ``p``, and Eve sees
+    Z = XY with probability 1 - eps and the erasure symbol ``e`` otherwise.
+
+    With q = max(p, 1 - p), the two-way secret key agreement rate vanishes if
+    and only if eps <= (1 - q) / q :cite:`maurer1999unconditionally` (Theorem
+    14), the one-way rate if and only if eps <= 4 p (1 - p)
+    :cite:`gohari2017achieving` (Theorem 7), and the unique information of
+    either party with respect to Eve if and only if eps <= 2 (1 - q)
+    :cite:`banerjee2025unique`. For larger eps the rate is positive and, unless
+    eps = 1, unknown.
+
+    Parameters
+    ----------
+    p : float
+        The probability that X and Y agree, in [0, 1].
+    eps : float
+        The erasure probability, in [0, 1].
+
+    Returns
+    -------
+    dist : Distribution
+        The source, with its ``secret_rate`` attribute set when the rate is
+        known.
+    """
+    outcomes = []
+    pmf = []
+    for x, y in np.ndindex(2, 2):
+        pxy = (p if x == y else 1 - p) / 2
+        outcomes += [(str(x), str(y), f"{x}{y}"), (str(x), str(y), "e")]
+        pmf += [pxy * (1 - eps), pxy * eps]
+    dist = Distribution(outcomes, pmf)
+    q = max(p, 1 - p)
+    if eps <= (1 - q) / q:
+        dist.secret_rate = 0.0
+    elif eps == 1:
+        dist.secret_rate = 1 - _h(p)
+    return dist
+
+
+def erasure_satellite(eps):
+    """
+    A satellite broadcasts a uniform bit, which Alice, Bob and Eve each receive
+    through an independent erasure channel with erasure probability ``eps`` and
+    erasure symbol ``e`` :cite:`gohari2017comments`.
+
+    Every pair of the three variables has the same distribution, so the one-way
+    rates and the unique information of either party with respect to Eve vanish
+    (Example 11 of :cite:`banerjee2025unique`). Yet two-way communication reaches
+    the rate I[X:Y|Z] = eps (1 - eps)^2 :cite:`gohari2017comments`: Alice and Bob
+    announce which symbols they received and keep those they both did, a
+    fraction eps of which Eve missed.
+
+    Parameters
+    ----------
+    eps : float
+        The erasure probability, in [0, 1].
+
+    Returns
+    -------
+    dist : Distribution
+        The source, with its ``secret_rate`` attribute set.
+    """
+    pmf = {}
+    for r in "01":
+        for xyz in product((r, "e"), repeat=3):
+            outcome = "".join(xyz)
+            weight = np.prod([eps if v == "e" else 1 - eps for v in xyz]) / 2
+            pmf[outcome] = pmf.get(outcome, 0.0) + weight
+    dist = Distribution(list(pmf), list(pmf.values()))
+    dist.secret_rate = eps * (1 - eps) ** 2
     return dist

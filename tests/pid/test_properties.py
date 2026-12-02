@@ -25,6 +25,7 @@ from dit.pid import (
     PID_SX,
     PID_WB,
     PID_Deg,
+    PID_Delta,
     PID_dep,
     PID_Do,
     PID_HiFi,
@@ -412,11 +413,31 @@ def test_claims_corrections():
     assert str(PID_GK.claims()["*"]) == "✗!"
     assert str(PID_RR.claims()["LB"]) == "✗!"
     assert str(PID_RDR.claims()["BP"]) == "✗!"
+    assert str(PID_Proj.claims()["BP"]) == "✗!"
     assert not PID_GK(SAME).check("*")
     assert not PID_RR(bivariates["rdn xor"]).check("LB")
     check = PID_RDR(COPY, [[0], [1]], [2, 3]).check("BP")
     assert not check
     assert "must not vanish" in str(check)
+    # BSC(0.1) against BEC(0.3): the BSC's posteriors lie in the hull of the BEC's
+    proj = PID_Proj(LESS_NOISY)
+    assert proj.get_pi(((1,),)) == pytest.approx(0.0, abs=1e-9)
+    assert PID_BROJA(LESS_NOISY).get_pi(((1,),)) == pytest.approx(0.0245, abs=1e-3)
+    check = proj.check("BP")
+    assert not check
+    assert "must not vanish" in str(check)
+
+
+def test_claims_delta():
+    """
+    PID_Delta is the UI construction of the weighted output KL deficiency (Proposition 5 of
+    Banerjee 2025), which is at most the BROJA unique information and vanishes with it
+    (Lemma 8 and Proposition 6 there).
+    """
+    claims = PID_Delta.claims()
+    for key in ("*", "BP", "GP", "LP0", "LP", "M0", "IID", "ID", "SE", "LB", "TE", "M1"):
+        assert claims[key].holds is True, key
+    assert claims["BP"].source == claims["LP0"].source == "banerjee2025unique"
 
 
 def test_claims_degradation():
@@ -529,6 +550,7 @@ COUNTEREXAMPLES = {
     ("PID_GK", "*"): (SAME, None, {}),
     ("PID_RR", "LB"): (bivariates["rdn xor"], None, {}),
     ("PID_RDR", "BP"): (COPY, TWO, {}),
+    ("PID_Proj", "BP"): (LESS_NOISY, None, {}),
     ("PID_GH", "M0"): (MAX_MIN, None, {}),
     ("PID_GH", "M1"): (MAX_MIN, None, {}),
     ("PID_CT", "M0"): (MAX_MIN, None, {}),
@@ -626,7 +648,6 @@ SLOW = {
     "PID_MC",
     "PID_LN",
     "PID_IPID",
-    "PID_Delta",
     "PID_DeltaLambda",
 }
 
@@ -641,6 +662,17 @@ def test_counterexamples_complete():
         for key, claim in claims.items():
             if claim.holds is False and (claim.source == "" or claim.mark == "!"):
                 assert (measure, key) in listed, (measure, key)
+
+
+def test_blackwell_property_excludes_target_monotonicity():
+    """
+    No decomposition of two sources has both the Blackwell property and target
+    monotonicity, the left monotonicity of Rauh et al. (Proposition 14 of
+    Banerjee 2025), so no measure claims both.
+    """
+    for measure, claims in _CLAIMS.items():
+        bp, tm = claims.get("BP"), claims.get("TM")
+        assert not (bp and bp.holds and tm and tm.holds), measure
 
 
 @pytest.mark.parametrize(

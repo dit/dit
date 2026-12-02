@@ -210,6 +210,8 @@ The :ref:`Reduced Intrinsic Mutual Information` can be further reduced into the 
 
    \I{X : Y \downarrow\downarrow\downarrow Z} = \min_{U} \I{X : Y | U} + \I{XY : U | Z}
 
+Taking :math:`U` to be the optimal corruption :math:`\overline{Z}` of the :ref:`Intrinsic Mutual Information` makes :math:`\I{XY : U | Z}` vanish, so the minimal intrinsic mutual information is at most the intrinsic one; ``dit`` starts one run of its search there.
+
 
 Two-Part Intrinsic Mutual Information
 *************************************
@@ -235,8 +237,12 @@ Substituting this gives the :py:func:`relaxed_two_part_intrinsic_mutual_informat
    \I{X : Y \downarrow\downarrow\downarrow\downarrow_r Z} = \min_{p(j | x y z),\, p(\overline{z} | z)} \I{X : Y | J} + \I{XY : J | \overline{Z}}
 
 Since :math:`\I{XY : J \downarrow Z} \leq \I{XY : J | Z}`, it is never larger than the :ref:`Minimal Intrinsic Mutual Information`, and since it relaxes only the inner maximization, it is never smaller than the two-part intrinsic mutual information.
-Unlike the latter, it is a single joint minimization over two channels, with :math:`|\overline{Z}| \leq |Z|` :cite:`christandl2003property`.
-Restricting the size of :math:`J` or stopping at a local optimum can therefore only loosen it, never invalidate it, which is why :py:func:`two_way_skar` uses it in place of the two-part bound.
+In fact it equals the minimal intrinsic mutual information.
+For any :math:`J` and :math:`\overline{Z}`, :math:`\I{XY : J | \overline{Z}}` is at least the unique information :math:`UI(XY : J \setminus \overline{Z})` of :cite:`bertschinger2014quantifying`, which can only decrease when :math:`\overline{Z}` is replaced by :math:`Z`, from which it is generated (Property P.8 of :cite:`banerjee2025unique`).
+The distribution attaining :math:`UI(XY : J \setminus Z)` keeps the joint distributions of :math:`XYZ` and of :math:`XYJ`, so its channel :math:`p(j | x y z)` is feasible for the minimal intrinsic mutual information, with the same :math:`\I{X : Y | J}` and with :math:`\I{XY : J | Z} = UI(XY : J \setminus Z)`.
+The same argument shows that the bound :math:`B_g^{UI}` of :cite:`banerjee2025unique`, which puts this unique information in place of :math:`\I{XY : J | Z}`, equals it too.
+Unlike the two-part bound, it is a single joint minimization over two channels, with :math:`|\overline{Z}| \leq |Z|` :cite:`christandl2003property`.
+Restricting the size of :math:`J` or stopping at a local optimum can therefore only loosen it, never invalidate it, which is why :py:func:`two_way_skar` uses it in place of the two-part bound; its optimizer starts from that of the minimal intrinsic mutual information, so numerically it is never larger.
 
 
 Less-Noisy Intrinsic Mutual Information
@@ -265,8 +271,7 @@ Taken together, we see the following structure:
      &\min\{ \I{X : Y}, \I{X : Y | Z} \} \\
      &\quad \geq \I{X : Y \downarrow Z} \\
      &\quad\quad \geq \I{X : Y \downarrow\downarrow Z} \\
-     &\quad\quad\quad \geq \I{X : Y \downarrow\downarrow\downarrow Z} \\
-     &\quad\quad\quad\quad \geq \I{X : Y \downarrow\downarrow\downarrow\downarrow_r Z} \\
+     &\quad\quad\quad \geq \I{X : Y \downarrow\downarrow\downarrow Z} = \I{X : Y \downarrow\downarrow\downarrow\downarrow_r Z} \\
      &\quad\quad\quad\quad \geq \I{X : Y \downarrow\downarrow\downarrow\downarrow Z} \\
      &\quad\quad\quad\quad\quad \geq S[X \leftrightarrow Y || Z] \\
      &\quad\quad\quad\quad\quad\quad \geq \I{X : Y \uparrow\uparrow\uparrow\uparrow Z} \\
@@ -420,6 +425,8 @@ Exact secret key agreement rates are known for only a few sources, and ``dit`` i
 * ``james_problem``: the "Problem" distribution of :cite:`james2019unique`, with the rate :math:`1/2` attained by one-way communication and matched by :math:`\I{X : Y}`.
 * ``reversely_degraded(a, b, c, e)``: two independent components, one degraded toward Bob and one toward Alice, with rate :math:`\I{X : Y | Z}`; achieving it needs two-way communication :cite:`ahlswede1993common`.
 * ``gisin_wolf(alpha)``: a standard-basis measurement of a family of qutrit states :cite:`gisin2000linking`. For :math:`2 \leq \alpha \leq 3`, a degradation of :math:`Z` makes :math:`X` and :math:`Y` independent, so the rate is :math:`0`; outside that interval it is positive :cite:`pauwels2026bipartite` but unknown.
+* ``doubly_symmetric_binary_erasure(p, eps)``: uniform bits :math:`X` and :math:`Y` that agree with probability :math:`p > 1/2`, with Eve seeing both with probability :math:`1 - \epsilon` and an erasure otherwise. The two-way rate vanishes if and only if :math:`\epsilon \leq (1 - p) / p` :cite:`maurer1999unconditionally`, the one-way rate if and only if :math:`\epsilon \leq 4 p (1 - p)` :cite:`gohari2017achieving`, and the unique information of either party with respect to Eve if and only if :math:`\epsilon \leq 2 (1 - p)`, which lies between the two :cite:`banerjee2025unique`.
+* ``erasure_satellite(eps)``: a uniform bit that Alice, Bob, and Eve each receive through an independent erasure channel with erasure probability :math:`\epsilon`. Two-way communication reaches the rate :math:`\I{X : Y | Z} = \epsilon (1 - \epsilon)^2` :cite:`gohari2017comments`, yet every pair of the three variables has the same distribution, so the one-way rates and the unique information of either party vanish :cite:`banerjee2025unique`.
 
 .. ipython::
 

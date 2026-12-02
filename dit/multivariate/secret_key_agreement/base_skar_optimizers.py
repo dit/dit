@@ -250,6 +250,11 @@ class MoreIntrinsicMIMixin:
 
     name = ""
 
+    # The optimizer of the matching intrinsic measure, if any. Taking U to be its optimal
+    # corruption of Z makes I[XY:U|Z] vanish, so the objective is then the intrinsic measure,
+    # which bounds this one from above; the functional starts one run from there.
+    _intrinsic = None
+
     def __init__(self, dist, rvs=None, crvs=None, bound=None):
         """
         Initialize the optimizer.
@@ -302,6 +307,54 @@ class MoreIntrinsicMIMixin:
         pass
 
     @classmethod
+    def _intrinsic_corruption(cls, dist, rvs, crvs, niter=None, backend="numpy", rng=None):
+        """
+        The optimal corruption p(zbar | z) for the intrinsic measure, without the outcomes
+        of zbar it never uses.
+
+        Returns
+        -------
+        channel : np.ndarray
+            The corruption, of shape (|Z|, |Zbar|).
+        """
+        intrinsic = _make_backend_subclass(cls._intrinsic, backend)(dist, rvs=rvs, crvs=crvs)
+        intrinsic.optimize(niter=niter, rng=rng)
+        x = intrinsic._optima
+        x = x.detach().cpu().numpy() if hasattr(x, "detach") else np.asarray(x, dtype=float)
+        channel = x.reshape(intrinsic._aux_vars[0].shape)
+        sums = channel.sum(axis=-1, keepdims=True)
+        channel = np.divide(channel, sums, out=np.full_like(channel, 1 / channel.shape[-1]), where=sums > 0)
+        return channel[:, channel.sum(axis=0) > 0]
+
+    def _corruption_initial(self, channel):
+        """
+        The optimization vector taking U to be the corruption `channel` of Z.
+
+        Parameters
+        ----------
+        channel : np.ndarray
+            A corruption p(zbar | z), with no more outcomes than U.
+
+        Returns
+        -------
+        x : np.ndarray
+            The optimization vector.
+        """
+        # the channel of U has one axis for each variable it depends on, ending with Z, then one for U
+        x = np.zeros(self._aux_vars[0].shape)
+        x[..., : channel.shape[1]] = channel
+        return x.ravel()
+
+    def optimize(self, x0=None, *args, **kwargs):
+        """
+        Perform the optimization, keeping the initial vector `x0` if nothing found is better.
+        """
+        result = super().optimize(x0, *args, **kwargs)
+        if x0 is not None:
+            self._optima = min((self._optima, x0), key=self.objective)
+        return result
+
+    @classmethod
     def functional(cls):
         """
         Construct a functional form of the optimizer.
@@ -314,13 +367,20 @@ class MoreIntrinsicMIMixin:
 
             actual_cls = _make_backend_subclass(cls, backend)
 
-            def _run(bound, task_rng):
-                opt = actual_cls(dist, rvs=rvs, crvs=crvs, bound=bound)
-                opt.optimize(niter=niter, rng=task_rng)
+            def _run(task, task_rng):
+                if task == "intrinsic":
+                    channel = cls._intrinsic_corruption(dist, rvs, crvs, niter=niter, backend=backend, rng=task_rng)
+                    opt = actual_cls(dist, rvs=rvs, crvs=crvs, bound=max(2, channel.shape[1]))
+                    x0 = opt._corruption_initial(channel)
+                else:
+                    opt = actual_cls(dist, rvs=rvs, crvs=crvs, bound=task)
+                    x0 = None
+                opt.optimize(x0=x0, niter=niter, rng=task_rng)
                 val = opt.objective(opt._optima)
                 return float(val.detach().cpu().item()) if hasattr(val, "detach") else float(val)
 
-            candidates = parallel_sweep(_run, bounds, base_seed=rng)
+            tasks = list(bounds) + (["intrinsic"] if cls._intrinsic is not None else [])
+            candidates = parallel_sweep(_run, tasks, base_seed=rng)
             return min(candidates)
 
         intrinsic.__doc__ = f"""
@@ -343,6 +403,10 @@ class MoreIntrinsicMIMixin:
             bounds : [int], None
                 Bounds on the size of the auxiliary variable. If None, use the
                 theoretical bound. This is used to better sample smaller subspaces.
+                When there is a matching intrinsic measure, one more run starts
+                from its optimal corruption of the conditional variable, so the
+                result never exceeds the intrinsic {cls.name} found; with
+                ``bounds=()``, that run is the only one.
             backend : str
                 The optimization backend. One of ``'numpy'`` (default),
                 ``'jax'``, or ``'torch'``.

@@ -1089,6 +1089,15 @@ _TABLE5_CORRECTIONS = {
         " only event by event (T = t against T != t), as for two correlated bits and a target copying both",
         "liardi2026landscape",
     ),
+    ("PID_Proj", "BP"): Claim(
+        False,
+        "!",
+        "only the 'if' direction holds: the unique information of X1 also vanishes when its posteriors p(t | x1)"
+        " lie in the convex hull of those of X0 and X0 is informative enough, as for a fair bit seen through"
+        " BSC(0.1) as X1 and BEC(0.3) as X0, though the BSC is not a garbling of the BEC; Theorem 22 of"
+        " Bertschinger et al. (2014), which claims both directions, is withdrawn in Remark 2 of Banerjee (2025)",
+        "liardi2026landscape",
+    ),
     ("PID_GH", "M0"): Claim(
         False,
         "!",
@@ -1387,10 +1396,48 @@ def _determined_claims():
         "PID_Delta": {
             "SR": single,
             "S0": symmetric,
+            "GP": _holds(
+                "the redundancy is the smaller of the I(Xi : T) - d_i, and the garbling that ignores Xj and outputs"
+                " p(xi) shows that no deficiency d_i exceeds I(Xi : T)"
+            ),
+            "LP0": _holds(
+                "Lemma 8: each deficiency d_i is at most the unique information of Bertschinger et al., so it lies"
+                " between 0 and min{I(Xi : T), I(Xi : T | Xj)}, as Lemma 6 requires",
+                "banerjee2025unique",
+            ),
             "LP1": two,
+            "M0": _holds("the redundancy is at most each I(Xi : T) - d_i, and SE holds"),
+            "IID": _holds("by the identity property"),
+            "ID": _holds(
+                "if T = (X0, X1), the best garbling of Xj into Xi is p(xi | xj), so d_i = H(Xi | Xj) and the"
+                " redundancy is H(Xi) - H(Xi | Xj) = I(X0 : X1)"
+            ),
             "TM": _fails(_COPY_OR.format("0.311")),
             "TC": _fails(f"{_XOR_AND} 0.311"),
+            "SE": _holds(
+                "if X1 is a function of X0, that function garbles X0 into X1, so d_1 = 0, while by Lemma 8"
+                " d_0 <= I(X0 : T | X1) = I(X0 : T) - I(X1 : T), so the redundancy is I(X1 : T)"
+            ),
+            "LB": _holds(
+                "for Q a function of both sources, Q garbles Xj, so d_i is at most the deficiency of Q, which the"
+                " garbling p(xi | q) bounds by I(Xi : T | Q) = I(Xi : T) - I(Q : T), by the joint convexity of the"
+                " divergence"
+            ),
+            "TE": _holds(
+                "with a copy T' of T as a source, T' garbles into Xi, so d_i = 0, while by Lemma 8"
+                " d_T' <= I(T' : T | Xi) = I(T' : T) - I(Xi : T), so the redundancy is I(Xi : T)"
+            ),
+            "M1": _holds(
+                "M0 holds, and if T is a function of X1, X1 garbles into X0 through p(x0 | t), so d_0 = 0, while by"
+                " Lemma 8 d_1 <= I(X1 : T | X0) = I(X1 : T) - I(X0 : T), so the redundancy is I(X0 : T)"
+            ),
             "S1": swapped,
+            "*": _holds("the deficiencies and the I(Xi : T) depend only on p(t) and the p(xi | t)"),
+            "BP": _holds(
+                "Lemma 7 and Proposition 6: the unique information of Xi, max{d_i, d_j + I(Xi : T) - I(Xj : T)},"
+                " vanishes exactly when d_i does, that is, when Xi is Blackwell inferior to Xj",
+                "banerjee2025unique",
+            ),
             "AD": _fails(
                 "for 'prob. 1' and a copy of it with the sources exchanged, the smaller term of each is the other's"
                 " larger one, so the pair has 0.058, more than twice the 0.020 of each"
