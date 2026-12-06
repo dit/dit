@@ -23,7 +23,9 @@ RED = ((0,), (1,))
 )
 def test_pid_ln_known(name, value):
     """
-    Values shared by all three channel-order measures (Gomes & Figueiredo, Table 2).
+    Values shared by the channel-order measures: AND, SUM, "unique 1" (T equal to one source) and "cat"
+    (T = (Y1, Y2)) are in Table 2 of Gomes & Figueiredo; with identical sources ("redundant") the
+    redundancy is I(T; Y1), and with sources independent of the target ("synergy") it is 0.
     """
     pid = PID_LN(bivariates[name], ((0,), (1,)), (2,))
     assert pid[RED] == pytest.approx(value, abs=1e-3)
@@ -32,11 +34,13 @@ def test_pid_ln_known(name, value):
 @pytest.mark.flaky(reruns=5)
 def test_pid_ln_diff():
     """
-    Opposite Z-channels: the optimal Q is a binary symmetric channel with crossover
-    about 0.28; a brute-force search over binary Q gives 0.149.
+    Opposite Z-channels: an optimal Q is a binary symmetric channel with crossover
+    about 0.276 (a brute-force search over binary Q gives 0.149). The linear program
+    gives the value of a channel that passes an independent check, with the dual bound
+    within 1e-6.
     """
     pid = PID_LN(bivariates["diff"], ((0,), (1,)), (2,))
-    assert pid[RED] == pytest.approx(0.1495, abs=2e-3)
+    assert pid[RED] == pytest.approx(0.1496008, abs=5e-5)
 
 
 @pytest.mark.flaky(reruns=5)
@@ -53,10 +57,10 @@ def test_pid_ln_below_mc():
 
 def test_pid_ln_tied_rows():
     """
-    X1 cannot separate Y=1 from Y=2, so neither can Q. A brute-force search gives a
-    redundancy of about 0.0216 bits; the optimizer returns a feasible Q, so a value at
-    most that, and how close it gets varies by platform. Anything in this range gives
-    a negative synergy, since the coinformation is 0.043 bits.
+    X1 cannot separate Y=1 from Y=2, so neither can Q. The linear program gives a
+    redundancy of 0.021694 bits (its two bounds meet, and its channel passes an
+    independent check; a brute-force search had given about 0.0216), so the synergy is
+    negative, since the coinformation is 0.043 bits.
     """
     W0 = np.array([[0.2, 0.5, 0.3], [0, 0, 1], [0.1, 0.9, 0]])
     W1 = np.array([[0.1, 0, 0.9], [0.05, 0.5, 0.45], [0.05, 0.5, 0.45]])
@@ -69,7 +73,7 @@ def test_pid_ln_tied_rows():
             pmf.append(w)
     d = Distribution(outcomes, pmf)
     pid = PID_LN(d, ((0,), (1,)), (2,), rng=0)
-    assert 0.017 <= pid[RED] <= 0.0226
+    assert pid[RED] == pytest.approx(0.021694, abs=5e-5)
     assert pid[((0, 1),)] < -0.015
     assert pid[RED] >= PID_Deg(d, ((0,), (1,)), (2,))[RED] - 1e-6
 
@@ -90,7 +94,7 @@ def _from_channels(pi_t, *channels):
 def test_pid_ln_gomes_figueiredo():
     """
     Tables 3 and 4 of Gomes & Figueiredo (2023). In the first counterexample of Korner &
-    Marton the second channel is less noisy than the first without being a degradation,
+    Marton the first channel is less noisy than the second, which is not a degradation of it,
     so I_ln^∩ is I(T; Y2), about 0.004 bits, while I_d^∩ is about 0.002 bits. For the
     channels of Americo et al. they conjecture that I_ln^∩ vanishes.
     """
@@ -106,7 +110,7 @@ def test_pid_ln_gomes_figueiredo():
 def test_pid_ln_constant_target():
     """
     A target with a single value, as in a conditional distribution, carries no
-    information. Its simplex has no tangent directions, which used to raise an error.
+    information: the exact bounds give 0 without a program.
     """
     d = Distribution(["000", "010", "100", "110"], [1 / 4] * 4)
     pid = PID_LN(d, ((0,), (1,)), (2,))
@@ -143,3 +147,25 @@ def test_pid_ln_three_sources_ordering():
     ln = PID_LN._measure(d, node, (3,), rng=0)
     mc = PID_MC._measure(d, node, (3,), rng=0)
     assert deg + 5e-4 < ln <= mc + 1e-3
+
+
+def test_pid_ln_deprecated_options():
+    """
+    n_points and niter set the former local search: they are accepted, with a DeprecationWarning,
+    and do not change the value.
+    """
+    d = bivariates["and"]
+    with pytest.warns(DeprecationWarning, match="n_points and niter are ignored"):
+        value = PID_LN(d, ((0,), (1,)), (2,), niter=3)[RED]
+    assert value == pytest.approx(PID_LN(d, ((0,), (1,)), (2,))[RED], abs=1e-12)
+
+
+def test_pid_ln_binary_sources_four_values():
+    """
+    Two binary sources with different channels from a target with four values: their column spaces
+    meet only along the all-ones vector, so only constant channels are admissible and I_ln^∩ = 0.
+    """
+    rng = np.random.default_rng(1)
+    outcomes = ["".join(map(str, o)) for o in itertools.product(range(2), range(2), range(4))]
+    d = Distribution(outcomes, rng.dirichlet(np.ones(16)))
+    assert PID_LN(d, ((0,), (1,)), (2,))[RED] == pytest.approx(0.0, abs=1e-9)

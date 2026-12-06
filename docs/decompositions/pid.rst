@@ -187,7 +187,7 @@ Each measure is a class, constructed from a distribution and, optionally, the so
      - linear programs over extreme rays
    * - :class:`PID_MC`, :class:`PID_LN`
      - redundancy
-     - optimization under sampled constraints (approximate)
+     - linear programs by constraint and column generation, with bounds
    * - :class:`PID_RAV`
      - redundancy
      - search over partitions of the outcomes (small distributions)
@@ -838,7 +838,11 @@ The more-capable intersection information of Gomes & Figueiredo :cite:`gomes2023
 
    \Imc{X_{0:n} \to Y} = \max_{Q :\; Q \preceq_{\mathrm{mc}} X_i \;\forall i} \I{Q : Y}
 
-where :math:`Q \preceq_{\mathrm{mc}} X_i` iff :math:`\I{Q : Y} \leq \I{X_i : Y}` for every input distribution on :math:`Y`.
+where :math:`Q \preceq_{\mathrm{mc}} X_i` iff :math:`\I{Q : Y} \leq \I{X_i : Y}` for every input distribution on :math:`Y` :cite:`korner1977comparison`.
+
+The objective and these constraints, written in terms of the columns :math:`v_q` of the channel :math:`K_Q` from :math:`Y` to :math:`Q`, are sums over :math:`q` of functions that are positively homogeneous in :math:`v_q`. Writing :math:`v_q = c_q d_q` with :math:`d_q` a distribution on :math:`Y` (a direction), they are linear in the measure :math:`\sum_q c_q \delta_{d_q}`, so the redundancy is a linear program with infinitely many variables and constraints, and no limit on :math:`|Q|`; with finitely many directions it is a semi-infinite linear program, and with finitely many constraints the dual of one :cite:`hettich1993semi`. By default (``method="lp"``) ``dit`` solves it by alternating constraint generation (the most violated input distribution, found by the search of :func:`~dit.channelorder.more_capable_gap`) and column generation (the direction with the largest reduced cost). It returns the value of the final channel, which satisfies every constraint according to a numerical search, and compares it with an upper bound from the dual solution, with a warning if they differ by more than :math:`10^{-6}` or a violated constraint is left; with the exact largest reduced cost, that bound would hold whatever constraints were generated, but the largest reduced cost also comes from a numerical search, so the upper bound can be slightly too low. In tests on targets with up to four values, the values were reliable to about :math:`10^{-6}` bits for this measure and :math:`10^{-5}` bits for :math:`\Iln{\bullet}`. The bounds :math:`\Ideg{\bullet} \leq \Iln{\bullet} \leq \Imc{\bullet} \leq \min_i \I{X_i : Y}` are tried first, and determine the value when they meet.
+
+With ``method="sampled"``, the constraints are imposed at sampled input distributions, together with their limits at the vertices of the simplex (bounds on the divergences between the rows of :math:`K_Q`), and :math:`K_Q` is searched with SLSQP; a global search for violated constraints adds them and repeats, and the result is mixed with an optimal common degradation of the sources (which satisfies every constraint) as little as needed for the search to find no violation. Its value is therefore a lower bound, as far as that search can tell. On 19 test distributions with up to four target values it was about eight times faster than the linear program and at most :math:`2.2 \times 10^{-4}` bits below it, but with other random starts it once stopped at about half the measure.
 
 .. autoclass:: PID_MC
    :no-index:
@@ -853,16 +857,16 @@ The less-noisy intersection information of Gomes & Figueiredo :cite:`gomes2023or
 
    \Iln{X_{0:n} \to Y} = \max_{Q :\; Q \preceq_{\mathrm{ln}} X_i \;\forall i} \I{Q : Y}
 
-where :math:`Q \preceq_{\mathrm{ln}} X_i` iff :math:`\I{U : Q} \leq \I{U : X_i}` for every :math:`U` with :math:`U - Y - (Q, X_i)`.
+where :math:`Q \preceq_{\mathrm{ln}} X_i` iff :math:`\I{U : Q} \leq \I{U : X_i}` for every :math:`U` with :math:`U - Y - (Q, X_i)` :cite:`korner1977comparison`.
 Equivalently, the one-way secret key agreement rate from :math:`Y` to :math:`Q` with :math:`X_i` eavesdropping vanishes, so :math:`\Iln{\bullet}` is the most information about the target that cannot support secret key agreement against any single source.
 
 By :cite:`vandijk1997special`, :math:`Q \preceq_{\mathrm{ln}} X_i` iff :math:`\I{Y : X_i} - \I{Y : Q}` is concave in the distribution of :math:`Y`.
-``dit`` imposes the equivalent pointwise condition on the Hessians of the output entropies at sampled distributions and directions, so the computed value is approximate.
-No bound on :math:`|Q|` is known; it defaults to the largest source alphabet.
+Equivalently, :math:`Q \preceq_{\mathrm{ln}} X_i` iff :math:`D(a K_Q \| b K_Q) \leq D(a K_i \| b K_i)`, :math:`K_i` being the channel from :math:`Y` to :math:`X_i`, for every pair of distributions :math:`a, b` of :math:`Y` :cite:`korner1977comparison,makur2018comparison`. These constraints are linear in the same measure as for :math:`\Imc{\bullet}`, and ``dit`` computes the measure by the same linear program. If some source cannot tell two input distributions apart (:math:`a K_i = b K_i`), neither can an admissible :math:`Q`, so the columns of :math:`K_Q` lie in the column space of every source channel; the program uses only those directions.
+Earlier versions of ``dit`` imposed the concavity condition above on the Hessians of the output entropies at sampled distributions and directions. That search could stop well below the measure, and adding a global check of its result did not prevent values above it, since constraints near the boundary of the simplex are hard to find; it was removed, and its options ``n_points`` and ``niter`` are ignored, with a ``DeprecationWarning``.
 
 .. warning::
 
-   This measure appears to result in a negative PID. For :math:`p_Y = (0.3, 0.55, 0.15)` with :math:`p(x_0 | y)` rows :math:`(0.2, 0.5, 0.3), (0, 0, 1), (0.1, 0.9, 0)` and :math:`p(x_1 | y)` rows :math:`(0.1, 0, 0.9), (0.05, 0.5, 0.45), (0.05, 0.5, 0.45)`, :math:`\Iln{\bullet} \approx 0.021` bits, below the coinformation :math:`0.6925 + 0.2341 - 0.8836 = 0.043` bits, so the synergy is about :math:`-0.022` bits. More generally, since :math:`\Iln{\bullet}` depends only on the source-target marginals, it gives a nonnegative synergy on every distribution with those marginals only if it is at least :math:`\Ibroja{\bullet}` :cite:`bertschinger2014quantifying` (Lemma 3), which here is :math:`0.050` bits.
+   This measure appears to result in a negative PID. For :math:`p_Y = (0.3, 0.55, 0.15)` with :math:`p(x_0 | y)` rows :math:`(0.2, 0.5, 0.3), (0, 0, 1), (0.1, 0.9, 0)` and :math:`p(x_1 | y)` rows :math:`(0.1, 0, 0.9), (0.05, 0.5, 0.45), (0.05, 0.5, 0.45)`, :math:`\Iln{\bullet} \approx 0.0217` bits, below the coinformation :math:`0.6925 + 0.2341 - 0.8836 = 0.043` bits, so the synergy is about :math:`-0.021` bits. More generally, since :math:`\Iln{\bullet}` depends only on the source-target marginals, it gives a nonnegative synergy on every distribution with those marginals only if it is at least :math:`\Ibroja{\bullet}` :cite:`bertschinger2014quantifying` (by the argument of their Lemma 3), which here is :math:`0.050` bits.
 
 .. autoclass:: PID_LN
    :no-index:

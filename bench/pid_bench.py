@@ -50,8 +50,8 @@ MEASURES = {
     "PID_CI": {},
     "PID_RDR": {},
     "PID_Delta": {},
-    "PID_MC": {"niter": 3},
-    "PID_LN": {"niter": 3},
+    "PID_MC": {},
+    "PID_LN": {},
     "PID_IPID": {"niter": 2},
     "PID_DeltaLambda": {"niter": 2},
 }

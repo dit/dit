@@ -7,15 +7,18 @@ Channel Order
 
 :mod:`dit.channelorder` compares discrete memoryless channels. The preorders
 are Blackwell (output-degraded), input-degraded, less noisy, more capable,
-and Shannon inclusion :cite:`Cover2006`, together with the essentially less
-noisy and essentially more capable orders :cite:`nair2010capacity`. Le Cam,
-Shannon :cite:`raginsky2011shannon` and KL deficiencies quantify how far a
-pair of channels is from comparability, and erasure thresholds place every
-channel on a common scale :cite:`makur2024doeblin,polyanskiy2017strong`.
+and Shannon inclusion :cite:`Cover2006,banerjee2025unique`, together with the
+essentially less noisy and essentially more capable orders
+:cite:`nair2010capacity`; the output-degraded, less-noisy and more-capable orders
+are also defined, for partial information decomposition, in
+:cite:`gomes2023orders`. Le Cam, Shannon :cite:`raginsky2011shannon` and KL
+deficiencies quantify how far a pair of channels is from comparability, and
+erasure thresholds place every channel on a common scale
+:cite:`makur2024doeblin,polyanskiy2017strong`.
 
 These comparisons are the layer used by the channel-order PIDs
-:class:`~dit.pid.PID_Deg`, :class:`~dit.pid.PID_MC`, and
-:class:`~dit.pid.PID_Prec` (see :doc:`/decompositions/pid`).
+:class:`~dit.pid.PID_Deg`, :class:`~dit.pid.PID_MC`, :class:`~dit.pid.PID_LN`,
+and :class:`~dit.pid.PID_Prec` (see :doc:`/decompositions/pid`).
 
 A noiseless identity channel Blackwell-dominates a binary symmetric
 channel of the same alphabet, but not conversely:
@@ -46,6 +49,22 @@ Arguments may be channel matrices (rows = inputs) or any format accepted
 by the module's channel helpers, including lists of conditional
 :class:`~dit.Distribution` objects.
 
+The more-capable and less-noisy orders :cite:`korner1977comparison,gomes2023orders`
+are each defined by infinitely many inequalities, one for each input distribution
+(or pair of them). :func:`is_more_capable` and :func:`is_less_noisy` accept a
+pair that :func:`is_output_degraded` accepts (degradation implies both orders),
+and otherwise search for a violated inequality; :func:`more_capable_gap` and
+:func:`less_noisy_gap` return the largest violation found, in bits, and where it
+occurs. The searches are those of the measures :class:`~dit.pid.PID_MC` (more
+capable) and :class:`~dit.pid.PID_LN` (less noisy, with the divergence
+characterization of the order :cite:`korner1977comparison,makur2018comparison`).
+They are numerical: when they find no violation, one may still exist. Earlier
+versions of ``dit`` searched from random starting points, or, for the less-noisy
+order, along the directions where the curvature of :math:`I(S;Y) - I(S;Z)` is
+negative, and could report that an order holds when it fails by a small margin
+(the tests include two such pairs, with violations of about
+:math:`6 \times 10^{-5}` and :math:`3 \times 10^{-5}` bits).
+
 Preorders
 =========
 
@@ -62,6 +81,12 @@ Preorders
    :no-index:
 
 .. autofunction:: is_more_capable
+   :no-index:
+
+.. autofunction:: less_noisy_gap
+   :no-index:
+
+.. autofunction:: more_capable_gap
    :no-index:
 
 The essentially less noisy and essentially more capable orders require the

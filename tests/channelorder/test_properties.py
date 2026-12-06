@@ -22,6 +22,8 @@ from dit.channelorder.orderings import (
     is_more_capable,
     is_output_degraded,
     is_shannon_included,
+    less_noisy_gap,
+    more_capable_gap,
 )
 from dit.utils.testing import channel_pairs, degraded_channel_pairs, markov_chains
 
@@ -42,17 +44,23 @@ def test_degraded_implies_output_degraded(pair):
 @given(pair=degraded_channel_pairs(input_size=(2, 3), output_z_size=(2, 3), output_y_size=(2, 3)))
 @settings(max_examples=20)
 def test_degraded_implies_more_capable(pair):
-    """Output-degraded => more capable (Proposition 3)."""
+    """
+    Output-degraded => more capable (Proposition 3 of Banerjee, 2025): the search finds no violation (is_more_capable
+    would accept the pair through is_output_degraded without searching).
+    """
     mu, kappa = pair
-    assert is_more_capable(mu, kappa)
+    assert more_capable_gap(mu, kappa)[0] <= 1e-6
 
 
 @given(pair=degraded_channel_pairs(input_size=(2, 3), output_z_size=(2, 3), output_y_size=(2, 3)))
 @settings(max_examples=20)
 def test_degraded_implies_less_noisy(pair):
-    """Output-degraded => less noisy (Proposition 3)."""
+    """
+    Output-degraded => less noisy (Proposition 3 of Banerjee, 2025): the search finds no violation (is_less_noisy
+    would accept the pair through is_output_degraded without searching).
+    """
     mu, kappa = pair
-    assert is_less_noisy(mu, kappa)
+    assert less_noisy_gap(mu, kappa)[0] <= 1e-6
 
 
 @given(pair=degraded_channel_pairs(input_size=2, output_z_size=2, output_y_size=2))
@@ -69,7 +77,10 @@ def test_degraded_implies_shannon(pair):
 @given(pair=channel_pairs(input_size=(2, 3), output_y_size=(2, 3), output_z_size=(2, 3)))
 @settings(max_examples=30)
 def test_output_degraded_implies_less_noisy(pair):
-    """If output-degraded holds, less noisy must also hold."""
+    """
+    is_less_noisy accepts every pair that is_output_degraded accepts (degradation implies the order;
+    this keeps the two answers consistent).
+    """
     mu, kappa = pair
     if is_output_degraded(mu, kappa):
         assert is_less_noisy(mu, kappa)
@@ -78,7 +89,10 @@ def test_output_degraded_implies_less_noisy(pair):
 @given(pair=channel_pairs(input_size=(2, 3), output_y_size=(2, 3), output_z_size=(2, 3)))
 @settings(max_examples=30)
 def test_less_noisy_implies_more_capable(pair):
-    """If less noisy holds, more capable must also hold."""
+    """
+    is_more_capable accepts every pair that is_less_noisy accepts (is_less_noisy checks the
+    more-capable order first, which keeps the two answers consistent).
+    """
     mu, kappa = pair
     if is_less_noisy(mu, kappa):
         assert is_more_capable(mu, kappa)

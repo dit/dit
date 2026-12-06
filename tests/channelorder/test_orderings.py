@@ -1,5 +1,6 @@
 """
-Unit tests for dit.channelorder.orderings.
+Unit tests for dit.channelorder.orderings, and for the search of dit.channelorder._order_search
+that it uses.
 
 Uses concrete channel examples from [Banerjee 2025] and standard
 information-theoretic constructions.
@@ -9,6 +10,7 @@ import numpy as np
 import pytest
 from scipy.optimize import brentq
 
+from dit.channelorder._order_search import _channel_values, largest_violation
 from dit.channelorder.orderings import (
     _is_c_symmetric,
     blackwell_order_joint,
@@ -19,6 +21,8 @@ from dit.channelorder.orderings import (
     is_more_capable,
     is_output_degraded,
     is_shannon_included,
+    less_noisy_gap,
+    more_capable_gap,
 )
 from dit.exceptions import ditException
 
@@ -162,6 +166,17 @@ class TestMoreCapable:
     def test_noisier_not_more_capable(self):
         assert not is_more_capable(bsc(0.4), bsc(0.1))
 
+    def test_small_gap_at_tied_inputs(self):
+        """
+        mu cannot tell inputs 0 and 1 apart and kappa can, so mu is not more capable; the gap is
+        small (about 6e-5 bits). Earlier versions of dit, which searched from random starts only,
+        answered that mu is more capable.
+        """
+        mu = np.array([[0.95, 0.05], [0.95, 0.05], [0.89, 0.11], [0.22, 0.78]])
+        kappa = np.array([[0.257, 0.743], [0.249, 0.751], [0.264, 0.736], [0.431, 0.569]])
+        assert more_capable_gap(mu, kappa)[0] > 3e-5
+        assert not is_more_capable(mu, kappa)
+
 
 # ── Less noisy order ──────────────────────────────────────────────────────
 
@@ -169,7 +184,9 @@ class TestMoreCapable:
 def broad_violation():
     """
     A more capable pair for which I(S;Y) - I(S;Z) curves down almost
-    everywhere; the best binary U gains about 0.0082 nats.
+    everywhere; the best binary U gains about 0.0082 nats, and the
+    divergence form of the order checked by less_noisy_gap is violated by
+    about 0.051 bits.
     """
     mu = np.array(
         [
@@ -213,9 +230,10 @@ class TestLessNoisy:
         assert not is_less_noisy(mu, kappa)
 
     def test_tolerance(self):
+        """atol bounds the violation found by less_noisy_gap, about 0.051 bits here."""
         mu, kappa = broad_violation()
-        assert not is_less_noisy(mu, kappa, atol=0.006)
-        assert is_less_noisy(mu, kappa, atol=0.009)
+        assert not is_less_noisy(mu, kappa, atol=0.04)
+        assert is_less_noisy(mu, kappa, atol=0.06)
 
     def test_single_input(self):
         assert is_less_noisy(np.array([[0.3, 0.7]]), np.array([[0.5, 0.5]]))
@@ -228,6 +246,33 @@ class TestLessNoisy:
         padded = np.hstack([bsc(0.1), np.zeros((2, 1))])
         assert is_less_noisy(padded, bsc(0.2))
         assert not is_less_noisy(bsc(0.2), padded)
+
+    def test_more_capable_but_not_less_noisy_small_gap(self):
+        """
+        mu is more capable than kappa but not less noisy, by a small gap (about 3e-5 bits). Earlier
+        versions of dit, which looked for a binary U along directions of negative curvature, answered
+        that mu is less noisy.
+        """
+        mu = np.array([[0.02, 0.57, 0.41], [0.17, 0.77, 0.06], [0.33, 0.65, 0.02]])
+        kappa = np.array([[0.534, 0.37, 0.096], [0.498, 0.43, 0.072], [0.491, 0.345, 0.164]])
+        assert is_more_capable(mu, kappa)
+        assert less_noisy_gap(mu, kappa)[0] > 1.5e-5
+        assert not is_less_noisy(mu, kappa)
+
+    def test_degraded_within_tolerance(self):
+        """
+        kappa is output-degraded from mu up to an entry of 1e-12 where kappa has an exact 0. The
+        less-noisy order then fails without bound as b approaches the face b_2 = 0 (D(a kappa || b
+        kappa) diverges while D(a mu || b mu) stays finite); less_noisy_gap, whose b is mixed with
+        the uniform distribution by 1e-10, reports about 0.02 bits. is_less_noisy accepts the pair
+        through is_output_degraded, as degradation implies the order. (Found by test_properties.py.)
+        """
+        mu = np.array([[1.0, 1e-12, 2.04285479e-190], [2.04285479e-190, 2.04285479e-190, 1.0], [1 / 3, 1 / 3, 1 / 3]])
+        kappa = np.array([[0.0, 0.5, 0.5], [0.0, 0.5, 0.5], [1 / 3, 1 / 3, 1 / 3]])
+        assert is_output_degraded(mu, kappa)
+        assert less_noisy_gap(mu, kappa)[0] > 0.01
+        assert is_less_noisy(mu, kappa)
+        assert is_more_capable(mu, kappa)
 
 
 # ── Essentially less noisy and essentially more capable orders ────────────
@@ -358,6 +403,75 @@ class TestEssentiallyMoreCapable:
         y1, y2, _ = nair_example()
         with pytest.raises(ditException, match="sufficient class"):
             is_essentially_more_capable(y1, y2)
+
+
+# ── Gaps: the largest violation found, and where ──────────────────────────
+
+
+def _mi(pi, K):
+    """I(S; output) in bits for the channel K and the input distribution pi."""
+    J = pi[:, None] * K
+    out = J.sum(axis=0)
+    m = J > 0
+    return float((J[m] * np.log2(J[m] / (pi[:, None] * out[None, :])[m])).sum())
+
+
+def _kl(p, q):
+    m = p > 0
+    return float((p[m] * np.log2(p[m] / q[m])).sum())
+
+
+class TestGaps:
+    def test_more_capable_gap_at_its_witness(self):
+        """The gap is I(S;Y) - I(S;Z) at the input distribution returned."""
+        mu, kappa = bsc(0.4), bsc(0.1)
+        gap, pi = more_capable_gap(mu, kappa)
+        assert gap > 0.4
+        assert gap == pytest.approx(_mi(pi, kappa) - _mi(pi, mu), abs=1e-12)
+
+    def test_less_noisy_gap_at_its_witness(self):
+        """The gap is D(a kappa || b kappa) - D(a mu || b mu) at the pair returned."""
+        mu, kappa = bec(0.4), bsc(0.1)  # more capable, not less noisy (regime 3 above)
+        gap, (a, b) = less_noisy_gap(mu, kappa)
+        assert gap > 0
+        assert gap == pytest.approx(_kl(a @ kappa, b @ kappa) - _kl(a @ mu, b @ mu), abs=1e-12)
+
+    def test_no_gap_for_degraded_pairs(self):
+        """When kappa is a degradation of mu, both orders hold: no positive gap is found."""
+        rng = np.random.default_rng(0)
+        for _ in range(3):
+            mu = rng.dirichlet(np.ones(3), size=3)
+            kappa = mu @ rng.dirichlet(np.ones(2), size=3)
+            assert more_capable_gap(mu, kappa)[0] <= 1e-12
+            assert less_noisy_gap(mu, kappa)[0] <= 1e-12
+
+    def test_single_input(self):
+        """With a single input no channel conveys information: both orders hold, with no violation."""
+        mu, kappa = np.array([[0.3, 0.7]]), np.array([[1.0]])
+        assert more_capable_gap(mu, kappa)[0] == 0.0
+        assert less_noisy_gap(mu, kappa)[0] == 0.0
+
+    def test_invalid_arguments(self):
+        """Channels with different inputs, and an unknown order, are refused."""
+        for mu, kappa in ((np.eye(2), np.eye(3)), (np.eye(3), np.eye(2))):
+            for check in (is_more_capable, is_less_noisy, more_capable_gap, less_noisy_gap):
+                with pytest.raises(ValueError, match="same inputs"):
+                    check(mu, kappa)
+        with pytest.raises(ValueError, match="order"):
+            largest_violation(np.eye(2), np.eye(2), "degraded")
+
+    def test_channel_values_tiny_priors(self):
+        """The information is finite and correct for priors with entries as small as 1e-300."""
+        rng = np.random.default_rng(2)
+        K = rng.dirichlet(np.ones(4), size=3)
+        K[0, 1] = 0
+        K /= K.sum(axis=1, keepdims=True)
+        P = rng.dirichlet(np.ones(3), 50)
+        P[:10, 0] = 1e-300
+        P /= P.sum(axis=1, keepdims=True)
+        vals = _channel_values("mc", P, K)
+        assert np.isfinite(vals).all()
+        assert np.allclose(vals, [_mi(p, K) for p in P], atol=1e-12)
 
 
 # ── Shannon inclusion ─────────────────────────────────────────────────────

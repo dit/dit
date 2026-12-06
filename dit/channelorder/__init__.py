@@ -5,8 +5,10 @@ This module implements the Blackwell (output-degraded), input-degraded,
 less noisy, more capable, essentially less noisy, essentially more
 capable, and Shannon inclusion preorders on channels, together with Le
 Cam, Shannon and KL deficiencies that quantify deviations from these
-orderings, and the erasure thresholds (Doeblin and KL contraction
-coefficients) that compare a channel with erasure channels.
+orderings, the erasure thresholds (Doeblin and KL contraction
+coefficients) that compare a channel with erasure channels, and the
+largest violations of the more capable and less noisy orders found by a
+numerical search (:func:`more_capable_gap`, :func:`less_noisy_gap`).
 """
 
 from .deficiency import (
@@ -34,4 +36,6 @@ from .orderings import (
     is_more_capable,
     is_output_degraded,
     is_shannon_included,
+    less_noisy_gap,
+    more_capable_gap,
 )

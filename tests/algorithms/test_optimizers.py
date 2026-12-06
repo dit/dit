@@ -351,11 +351,11 @@ def test_igh_analytic_gradients_match_fd():
 def test_imc_analytic_gradients_match_fd():
     """
     The ``imc`` objective/constraint jacobian building blocks (``_mi_grad_wrt_K``
-    composed with ``_softmax_vjp``) must agree with the finite-difference gradient
+    composed with ``_rows_vjp``) must agree with the finite-difference gradient
     of ``params -> _mi_bits(pi, softmax(params))`` for both interior and
     boundary (vertex/edge) input distributions.
     """
-    from dit.pid.measures.imc import _mi_bits, _mi_grad_wrt_K, _params_to_stochastic, _softmax_vjp
+    from dit.pid.measures.imc import _mi_bits, _mi_grad_wrt_K, _params_to_stochastic, _rows_vjp
 
     rng = np.random.default_rng(0)
     n_t, n_q = 3, 3
@@ -368,7 +368,7 @@ def test_imc_analytic_gradients_match_fd():
         for _ in range(5):
             params = rng.standard_normal(n_t * n_q)
             k_q = _params_to_stochastic(params, n_t, n_q)
-            an = _softmax_vjp(k_q, _mi_grad_wrt_K(pi, k_q))
+            an = _rows_vjp(k_q, np.eye(n_t), _mi_grad_wrt_K(pi, k_q)[None])[0]
             fd = approx_fprime(
                 params,
                 lambda v, _pi=pi: _mi_bits(_pi, _params_to_stochastic(v, n_t, n_q)),
