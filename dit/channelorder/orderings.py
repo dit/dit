@@ -3,22 +3,24 @@ Channel preorder checks: Blackwell (output-degraded), input-degraded,
 less noisy, more capable, essentially less noisy, essentially more capable,
 and Shannon inclusion.
 
-All public functions return ``bool``.  They accept channel matrices
-(2-D ndarrays, rows = inputs, columns = outputs) or any format accepted
-by :func:`~dit.channelorder._utils.channel_matrix`.
+:func:`more_capable_gap` and :func:`less_noisy_gap` return the largest
+violation of their order found, and where it occurs; the other functions return
+``bool``. They accept channel matrices (2-D ndarrays, rows = inputs,
+columns = outputs) or any format accepted by
+:func:`~dit.channelorder._utils.channel_matrix`.
 
 References
 ----------
 .. [1] Blackwell, D. "Equivalent Comparisons of Experiments."
        Ann. Math. Stat. 24, 265–272, 1953.
 .. [2] Körner, J. and Marton, K. "Comparison of two noisy channels."
-       Topics in Information Theory, 1975.
+       Topics in Information Theory, 411–423, 1977.
 .. [3] Nasser, R. "On the input-degradedness and input-equivalence
        between channels." IEEE ISIT, 2017.
 .. [4] Shannon, C. E. "A note on a partial ordering for communication
        channels." Inf. Control 1, 390–397, 1958.
 .. [5] Banerjee, P. K. "Unique Information Through the Lens of Channel
-       Ordering." Entropy 27, 29, 2025.
+       Ordering: An Introduction and Review." Entropy 27, 29, 2025.
 .. [6] Nair, C. "Capacity Regions of Two New Classes of Two-Receiver
        Broadcast Channels." IEEE Trans. Inf. Theory 56, 4207–4214, 2010.
 .. [7] Geng, Y., Nair, C., Shamai (Shitz), S. and Wang, Z. V. "On Broadcast
@@ -32,15 +34,19 @@ References
 .. [10] Makur, A. and Polyanskiy, Y. "Comparison of Channels: Criteria for
         Domination by a Symmetric Channel." IEEE Trans. Inf. Theory 64,
         5704–5725, 2018.
+.. [11] Nasser, R. "Characterizations of Two Channel Orderings:
+        Input-Degradedness and the Shannon Ordering." IEEE Trans. Inf.
+        Theory 64, 6759–6770, 2018.
+.. [12] Gomes, A. F. C. and Figueiredo, M. A. T. "Orders between Channels
+        and Implications for Partial Information Decomposition." Entropy 25,
+        975, 2023.
 """
 
-from itertools import combinations
-
 import numpy as np
-from scipy.linalg import eigh, null_space
 from scipy.optimize import linprog, minimize
 
 from ..exceptions import ditException
+from ._order_search import _softmax, largest_violation
 from ._utils import channel_matrix, channels_from_joint
 from .deficiency import _shannon_deficiency_lp, _shannon_lp_size
 
@@ -54,6 +60,8 @@ __all__ = (
     "is_more_capable",
     "is_output_degraded",
     "is_shannon_included",
+    "less_noisy_gap",
+    "more_capable_gap",
 )
 
 
@@ -82,6 +90,11 @@ def is_output_degraded(mu, kappa, atol=1e-8):
     -------
     bool
 
+    Raises
+    ------
+    ValueError
+        If ``mu`` and ``kappa`` have different numbers of inputs (rows).
+
     Notes
     -----
     Solved as a linear program: for each output *y* of ``kappa``, find
@@ -90,6 +103,8 @@ def is_output_degraded(mu, kappa, atol=1e-8):
     """
     mu = channel_matrix(mu)
     kappa = channel_matrix(kappa)
+    if mu.shape[0] != kappa.shape[0]:
+        raise ValueError("the two channels must have the same inputs (rows)")
     n_s, n_z = mu.shape
     _, n_y = kappa.shape
 
@@ -167,7 +182,7 @@ def is_input_degraded(mu_bar, kappa_bar, atol=1e-8):
 
     For channels with a common *output* alphabet, ``mu_bar ⊒^ideg kappa_bar``
     iff each row of ``kappa_bar`` lies in the convex hull of the rows of
-    ``mu_bar`` (Proposition 2 in [3]).
+    ``mu_bar`` (Nasser [3]; Proposition 2 in [5]).
 
     Parameters
     ----------
@@ -241,35 +256,43 @@ def is_input_degraded(mu_bar, kappa_bar, atol=1e-8):
     return True
 
 
-# ── More capable order ─────────────────────────────────────────────────────
+# ── More capable and less noisy orders ─────────────────────────────────────
 
 
-def _mutual_info_gap(pi_s, mu, kappa):
+def more_capable_gap(mu, kappa, rng=0):
     """
-    Compute ``I(S;Y) - I(S;Z)`` for channels ``kappa=P(Y|S)``,
-    ``mu=P(Z|S)`` given input distribution ``pi_s``.
+    How far ``mu`` is from being more capable than ``kappa``.
+
+    ``mu ⊒_mc kappa`` iff ``I(S;Z) >= I(S;Y)`` for every input
+    distribution ``P(S)``, ``Z`` and ``Y`` being the outputs of ``mu`` and
+    ``kappa`` (Proposition 1 in [2]; Definition 4 in [12]; Definition 8 in
+    [5]). This returns the largest ``I(S;Y) - I(S;Z)`` found, in bits, and
+    the ``P(S)`` where it occurs: at most 0, up to rounding, when no
+    violation is found.
+
+    The search is the one :class:`~dit.pid.PID_MC` uses: a grid of input
+    distributions that includes the edges of the simplex, refined by
+    Nelder-Mead from its best points and from random points, then many random
+    input distributions and distributions close to the vertices. It is numerical: a violation it does
+    not find may still exist.
+
+    Parameters
+    ----------
+    mu : array_like
+        Channel ``P(Z|S)``.
+    kappa : array_like
+        Channel ``P(Y|S)``.
+    rng : int, Generator or None
+        Seed or generator of the random starting points of the search (None: unseeded).
+
+    Returns
+    -------
+    gap : float
+        The largest ``I(S;Y) - I(S;Z)`` found, in bits.
+    pi : ndarray
+        The input distribution where it occurs.
     """
-    eps = 1e-300
-
-    # I(S;Y) = Σ_s,y  pi(s) kappa(y|s) log [kappa(y|s) / p(y)]
-    p_y = pi_s @ kappa
-    mi_y = 0.0
-    for s in range(len(pi_s)):
-        for y in range(kappa.shape[1]):
-            joint = pi_s[s] * kappa[s, y]
-            if joint > eps:
-                mi_y += joint * np.log(kappa[s, y] / (p_y[y] + eps) + eps)
-
-    # I(S;Z)
-    p_z = pi_s @ mu
-    mi_z = 0.0
-    for s in range(len(pi_s)):
-        for z in range(mu.shape[1]):
-            joint = pi_s[s] * mu[s, z]
-            if joint > eps:
-                mi_z += joint * np.log(mu[s, z] / (p_z[z] + eps) + eps)
-
-    return mi_y - mi_z
+    return largest_violation(channel_matrix(mu), channel_matrix(kappa), "mc", rng)
 
 
 def is_more_capable(mu, kappa, atol=1e-6):
@@ -277,7 +300,8 @@ def is_more_capable(mu, kappa, atol=1e-6):
     Check whether ``mu`` is more capable than ``kappa``.
 
     ``mu ⊒_mc kappa`` iff ``I(S;Z) >= I(S;Y)`` for every input
-    distribution ``P(S)`` (Definition 8 in [2]).
+    distribution ``P(S)`` (Proposition 1 in [2]; Definition 4 in [12];
+    Definition 8 in [5]).
 
     Parameters
     ----------
@@ -286,221 +310,9 @@ def is_more_capable(mu, kappa, atol=1e-6):
     kappa : array_like
         Channel ``P(Y|S)``.
     atol : float
-        Tolerance: the order holds if max ``I(S;Y)-I(S;Z)`` <= atol.
-        Defaults to ``1e-6``, comfortably above the residual noise of the
-        non-convex multistart maximization and well below genuine order
-        violations.
-
-    Returns
-    -------
-    bool
-    """
-    mu = channel_matrix(mu)
-    kappa = channel_matrix(kappa)
-    n_s = mu.shape[0]
-
-    def neg_gap(logits):
-        pi_s = _softmax(logits)
-        return -_mutual_info_gap(pi_s, mu, kappa)
-
-    best = _multistart_simplex_opt(neg_gap, n_s, nstarts=10)
-    return best <= atol
-
-
-# ── Less noisy order ───────────────────────────────────────────────────────
-
-# Smallest probability in the sampled input distributions.
-_FLOOR = 1e-9
-
-# Normalized curvature above -_FLAT counts as flat.  It is well above the
-# rounding noise left by the ridge in ``_curvature``, and downward curvature
-# that weak cannot produce a violation of any consequence.
-_FLAT = 1e-6
-
-# Fractions of the largest feasible steps tried when splitting a
-# distribution: a coarse set for every sampled point, a fine one for the
-# points where the curvature is most negative.
-_COARSE_STEPS = (0.25, 0.5, 1.0)
-_FINE_STEPS = (1e-3, 3e-3, 0.01, 0.03, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 1.0)
-
-
-def _simplex_grid(n, m):
-    """Every distribution on ``n`` points whose probabilities are multiples of ``1/m``."""
-    rows = [np.diff((-1, *bars, m + n - 1)) - 1 for bars in combinations(range(m + n - 1), n - 1)]
-    return np.array(rows, dtype=float) / m
-
-
-def _less_noisy_candidates(n_s):
-    """
-    Input distributions at which to probe the curvature of
-    ``I(S;Y) - I(S;Z)``: random points, half of them close to the boundary,
-    a grid for three to five inputs, and points along every edge crowding
-    toward both ends.  On an edge the channels act as binary-input
-    channels, which can fail the order only very close to a vertex.
-    """
-    rng = np.random.default_rng(0)
-    points = [rng.dirichlet(np.full(n_s, alpha), size=250) for alpha in (0.5, 0.15)]
-    resolution = {3: 40, 4: 16, 5: 10}.get(n_s)
-    if resolution is not None:
-        points.append(_simplex_grid(n_s, resolution))
-    x = np.logspace(-7, np.log10(0.5), 40)
-    x = np.concatenate([x, 1 - x[-2::-1]])
-    for i, j in combinations(range(n_s), 2):
-        edge = np.zeros((len(x), n_s))
-        edge[:, i] = 1 - x
-        edge[:, j] = x
-        points.append(edge)
-    return (1 - n_s * _FLOOR) * np.vstack(points) + _FLOOR
-
-
-def _curvature(pi_s, mu, kappa):
-    """
-    The most negative curvature of ``I(S;Y) - I(S;Z)`` at ``pi_s``, with
-    its direction.
-
-    Along a direction ``d`` with ``sum(d) = 0`` the second derivative is
-    ``d^T (M_mu - M_kappa) d``, where ``M_W = W diag(pi_s W)^{-1} W^T``
-    (Proposition 8 in [10]).  It is divided by ``d^T (M_mu + M_kappa) d``,
-    which keeps it in ``[-1, 1]``.  Near the boundary of the simplex
-    ``M_W`` blows up, so both forms are evaluated in the coordinates
-    ``d = sqrt(pi_s) * e`` with ``e`` orthogonal to ``sqrt(pi_s)``, where
-    ``M_W`` becomes ``B_W B_W^T`` with
-    ``B_W = diag(sqrt(pi_s)) W diag(pi_s W)^{-1/2}``, whose entries are at
-    most 1.  A small ridge damps the directions that neither channel
-    distinguishes, where both forms nearly vanish and rounding would decide
-    the sign of their ratio.
-    """
-    sqrt_p = np.sqrt(pi_s)
-    basis = null_space(sqrt_p[None, :])
-
-    def form(channel):
-        p_out = pi_s @ channel
-        seen = p_out > 0
-        b = basis.T @ (sqrt_p[:, None] * channel[:, seen] / np.sqrt(p_out[seen]))
-        return b @ b.T
-
-    form_mu, form_kappa = form(mu), form(kappa)
-    values, vectors = eigh(form_mu - form_kappa, form_mu + form_kappa + 1e-9 * np.eye(len(form_mu)))
-    direction = sqrt_p * (basis @ vectors[:, 0])
-    return values[0], direction / np.abs(direction).max()
-
-
-def _best_split(pi_s, direction, split_gap, steps):
-    """
-    The best split ``pi_s = lam p1 + (1 - lam) p2`` with ``p1 = pi_s + a d``
-    and ``p2 = pi_s - b d``, trying ``steps`` as fractions of the largest
-    feasible ``a`` and ``b``.  Returns the gap and ``(p1, p2, lam)``.
-    """
-    with np.errstate(divide="ignore", invalid="ignore"):
-        a_max = np.min(np.where(direction < 0, pi_s / -direction, np.inf))
-        b_max = np.min(np.where(direction > 0, pi_s / direction, np.inf))
-    best_gap, best = -np.inf, None
-    for a in a_max * np.asarray(steps):
-        for b in b_max * np.asarray(steps):
-            p1 = np.clip(pi_s + a * direction, 0.0, None)
-            p2 = np.clip(pi_s - b * direction, 0.0, None)
-            split = (p1 / p1.sum(), p2 / p2.sum(), b / (a + b))
-            gap = split_gap(*split)
-            if gap > best_gap:
-                best_gap, best = gap, split
-    return best_gap, best
-
-
-def _refine_split(p1, p2, lam, split_gap):
-    """Locally maximize ``split_gap`` over ``p1``, ``p2`` and ``lam``, starting from the given split."""
-    n = len(p1)
-    with np.errstate(divide="ignore"):
-        x0 = np.concatenate([np.log(p1), np.log(p2), [np.log(lam) - np.log1p(-lam)]])
-    x0 = np.clip(x0, -20.0, 20.0)
-
-    def neg_gap(x):
-        return -split_gap(_softmax(x[:n]), _softmax(x[n:-1]), 1.0 / (1.0 + np.exp(-x[-1])))
-
-    res = minimize(neg_gap, x0, method="L-BFGS-B", bounds=[(-20.0, 20.0)] * (2 * n + 1), options={"maxiter": 500})
-    return -res.fun
-
-
-def _less_noisy_violation(mu, kappa, atol):
-    """
-    Search for a binary ``U`` with ``I(U;Y) - I(U;Z) > atol``, returning the
-    largest gap found, or the first that exceeds ``atol``.
-    """
-    n_s = mu.shape[0]
-    if n_s < 2:
-        return 0.0
-
-    def gap(pi_s):
-        return _mi_joint(pi_s[:, None] * kappa) - _mi_joint(pi_s[:, None] * mu)
-
-    def split_gap(p1, p2, lam):
-        # I(U;Y) - I(U;Z) for P(U=0) = lam, P(S|U=0) = p1 and P(S|U=1) = p2.
-        return gap(lam * p1 + (1 - lam) * p2) - lam * gap(p1) - (1 - lam) * gap(p2)
-
-    def curvature(pi_s):
-        return _curvature(pi_s, mu, kappa)
-
-    points = _less_noisy_candidates(n_s)
-    probes = [curvature(pi_s) for pi_s in points]
-    values = np.array([value for value, _ in probes])
-    order = np.argsort(values)
-    best = 0.0
-
-    def improve(split):
-        nonlocal best
-        best = max(best, split_gap(*split))
-        if best <= atol:
-            best = max(best, _refine_split(*split, split_gap))
-        return best > atol
-
-    # Split every point where the function curves down, most negative
-    # first, and refine the best few splits: this finds failures that
-    # span much of the simplex.
-    coarse = []
-    for k in order[values[order] < -_FLAT]:
-        found, split = _best_split(points[k], probes[k][1], split_gap, _COARSE_STEPS)
-        if found > atol:
-            return found
-        coarse.append((found, split))
-    coarse.sort(key=lambda item: -item[0])
-    for found, split in coarse[:3]:
-        if found > 0 and improve(split):
-            return best
-
-    # Descend the curvature from the most negative points, whatever their
-    # sign, and split finely where it ends up negative: this finds failures
-    # confined to a small region, such as a sliver near a vertex.
-    for k in order[:4]:
-        x0 = np.clip(np.log(points[k]), -12.0, 12.0)
-        res = minimize(lambda x: curvature(_softmax(x))[0], x0, method="L-BFGS-B", bounds=[(-12.0, 12.0)] * n_s)
-        pi_s = _softmax(res.x)
-        value, direction = curvature(pi_s)
-        if value < -_FLAT:
-            found, split = _best_split(pi_s, direction, split_gap, _FINE_STEPS)
-            if split is not None and improve(split):
-                return best
-    return best
-
-
-def is_less_noisy(mu, kappa, atol=1e-6):
-    """
-    Check whether ``mu`` is less noisy than ``kappa``.
-
-    ``mu ⊒_ln kappa`` iff ``I(U;Z) >= I(U;Y)`` for every ``P(U,S)``
-    with ``U-S-YZ`` Markov (Definition 9 in [2]).  Equivalently,
-    ``I(S;Z) - I(S;Y)`` is concave in ``P(S)`` for the fixed channels
-    (Theorem 2 in [9]; see also [5, Eq. after Definition 9]): ``I(U;Y) -
-    I(U;Z)`` is the amount by which ``I(S;Y) - I(S;Z)`` at ``P(S)`` exceeds
-    its average over the conditionals ``P(S|U=u)``.
-
-    Parameters
-    ----------
-    mu : array_like
-        Channel ``P(Z|S)``.
-    kappa : array_like
-        Channel ``P(Y|S)``.
-    atol : float
-        Tolerance: the order holds if max ``I(U;Y)-I(U;Z)`` <= atol, in nats
-        (default ``1e-6``; see :func:`is_more_capable`).
+        Tolerance, in bits: the order holds if the largest
+        ``I(S;Y) - I(S;Z)`` found by :func:`more_capable_gap` is at most
+        ``atol`` (or if ``kappa`` is output-degraded from ``mu``; see Notes).
 
     Returns
     -------
@@ -508,25 +320,111 @@ def is_less_noisy(mu, kappa, atol=1e-6):
 
     Notes
     -----
-    Less noisy implies more capable (Proposition 3 in [2]), which is checked
-    first.  The search then looks for a binary ``U`` that violates the order.
-    One exists exactly where ``I(S;Y) - I(S;Z)`` curves down, that is, at
-    an input distribution ``P(S)`` where
-    ``d^T (M_mu - M_kappa) d < 0`` for a direction ``d`` with
-    ``sum(d) = 0``, writing ``M_W = W diag(P(S) W)^{-1} W^T`` (Proposition
-    8 in [10]).  The curvature is probed over the simplex and along its
-    edges, where a failure can be confined to a sliver next to a vertex;
-    input distributions where it is negative are split along the most
-    negative direction, and the best splits are refined.
-
-    ``False`` is reliable: a ``U`` violating the order by more than
-    ``atol`` was found.  ``True`` means that none was found.
+    If ``kappa`` is output-degraded from ``mu`` (:func:`is_output_degraded`,
+    with its own tolerance), the answer is ``True`` without a search:
+    degradation implies the more-capable order (Remark after Proposition 2 in
+    [2], and the paragraph after it; Section 4.4 of [12]; Proposition 3 in
+    [5]).
     """
-    mu = channel_matrix(mu)
-    kappa = channel_matrix(kappa)
-    if not is_more_capable(mu, kappa, atol=atol):
-        return False
-    return bool(_less_noisy_violation(mu, kappa, atol) <= atol)
+    mu, kappa = channel_matrix(mu), channel_matrix(kappa)
+    # the search directly (not through more_capable_gap), so that its warning points at the caller
+    return is_output_degraded(mu, kappa) or largest_violation(mu, kappa, "mc", stacklevel=3)[0] <= atol
+
+
+def less_noisy_gap(mu, kappa, rng=0):
+    """
+    How far ``mu`` is from being less noisy than ``kappa``.
+
+    ``mu ⊒_ln kappa`` iff ``I(U;Z) >= I(U;Y)`` for every ``P(U,S)``
+    with ``U-S-YZ`` Markov (Proposition 2 in [2]; Definition 3 in [12];
+    Definition 9 in [5]);
+    equivalently, iff ``D(a mu || b mu) >= D(a kappa || b kappa)`` for every
+    pair of input distributions ``a, b`` (Proposition 2 in [2]; Proposition 1
+    in [10]). This returns the largest
+    ``D(a kappa || b kappa) - D(a mu || b mu)`` found, in bits, and the pair
+    ``(a, b)`` where it occurs (``b`` mixed with the uniform distribution
+    with weight 1e-10, so that the divergences are finite): at most 0, up to
+    rounding, when no violation is found. Because of the mixing, the gap is
+    at most about ``log2(|S| * 1e10)`` bits, and violations that need ``b``
+    closer than about 1e-10 to a face of the simplex are under-reported: a
+    violation can be unbounded even when the gap returned is small (see the
+    Notes of :func:`is_less_noisy`).
+
+    The search is that of :func:`more_capable_gap`, over pairs of input
+    distributions, with more pairs close to the faces of the simplex, where
+    the divergences tend to limits that a coarse grid misses;
+    :class:`~dit.pid.PID_LN` uses it. It is numerical: a violation it does
+    not find may still exist.
+
+    Parameters
+    ----------
+    mu : array_like
+        Channel ``P(Z|S)``.
+    kappa : array_like
+        Channel ``P(Y|S)``.
+    rng : int, Generator or None
+        Seed or generator of the random starting points of the search (None: unseeded).
+
+    Returns
+    -------
+    gap : float
+        The largest ``D(a kappa || b kappa) - D(a mu || b mu)`` found, in bits.
+    pair : tuple of ndarray
+        The input distributions ``(a, b)`` where it occurs.
+    """
+    return largest_violation(channel_matrix(mu), channel_matrix(kappa), "ln", rng)
+
+
+def is_less_noisy(mu, kappa, atol=1e-6):
+    """
+    Check whether ``mu`` is less noisy than ``kappa``.
+
+    ``mu ⊒_ln kappa`` iff ``I(U;Z) >= I(U;Y)`` for every ``P(U,S)``
+    with ``U-S-YZ`` Markov (Proposition 2 in [2]; Definition 3 in [12];
+    Definition 9 in [5]); equivalently, iff ``I(S;Z) - I(S;Y)`` is concave
+    in ``P(S)`` ([9]).
+
+    Parameters
+    ----------
+    mu : array_like
+        Channel ``P(Z|S)``.
+    kappa : array_like
+        Channel ``P(Y|S)``.
+    atol : float
+        Tolerance, in bits: the order holds if ``mu`` is more capable than
+        ``kappa`` (:func:`is_more_capable`) and the largest violation found
+        by :func:`less_noisy_gap` is at most ``atol`` (or if ``kappa`` is
+        output-degraded from ``mu``; see Notes).
+
+    Returns
+    -------
+    bool
+
+    Notes
+    -----
+    This is a stricter check than ``is_more_capable``: less noisy implies more
+    capable but not vice-versa (Remark after Proposition 2 in [2]; Section 4.4
+    of [12]; Proposition 3 in [5]). Checking the more-capable order first keeps
+    the two answers consistent.
+
+    If ``kappa`` is output-degraded from ``mu`` (:func:`is_output_degraded`,
+    with its own tolerance), the answer is ``True`` without a search, since
+    degradation implies the less-noisy order (the paragraph after that Remark
+    in [2]; Section 4.4 of [12]; Proposition 3 in [5]). Near such
+    pairs the less-noisy order is not robust: the divergences grow without
+    bound near the boundary of the simplex, so a change of 1e-12 in where a
+    channel has zeros can make the order fail by an unbounded amount. Such
+    pairs are still accepted when :func:`is_output_degraded` accepts them
+    (its tolerance, 1e-8, is on the entries of the channels, not ``atol``),
+    and :func:`less_noisy_gap` reports their violation.
+    """
+    mu, kappa = channel_matrix(mu), channel_matrix(kappa)
+    if is_output_degraded(mu, kappa):
+        return True
+    return (
+        largest_violation(mu, kappa, "mc", stacklevel=3)[0] <= atol
+        and largest_violation(mu, kappa, "ln", stacklevel=3)[0] <= atol
+    )
 
 
 # ── Essentially less noisy and essentially more capable orders ────────────
@@ -660,8 +558,8 @@ def is_essentially_less_noisy(mu, kappa, sufficient_class=None, atol=1e-6, niter
         uniform distribution, which is then a sufficient class (Lemma 1 in
         [6]), is used.
     atol : float
-        Tolerance: the order holds if max ``I(U;Y)-I(U;Z)`` <= atol
-        (default ``1e-6``; see :func:`is_more_capable`).
+        Tolerance, in bits: the order holds if max ``I(U;Y)-I(U;Z)`` <= atol
+        (default ``1e-6``).
     niter : int, optional
         Number of random restarts per input distribution.  Defaults to
         ``10``.
@@ -698,7 +596,7 @@ def is_essentially_less_noisy(mu, kappa, sufficient_class=None, atol=1e-6, niter
     kappa = channel_matrix(kappa)
     cls = _sufficient_class(mu, kappa, sufficient_class)
     niter = 10 if niter is None else niter
-    return all(_max_auxiliary_gap(pi_s, mu, kappa, niter) <= atol for pi_s in cls)
+    return all(_max_auxiliary_gap(pi_s, mu, kappa, niter) / np.log(2) <= atol for pi_s in cls)
 
 
 def is_essentially_more_capable(mu, kappa, sufficient_class=None, atol=1e-6):
@@ -768,7 +666,8 @@ def is_shannon_included(mu, kappa, atol=1e-8, niter=None, max_vars=20_000):
 
     ``mu ⊒_inc kappa`` iff there exists ``chi`` in the set ``Sigma``
     (convex hull of product pre/post-channels) such that
-    ``kappa = chi ∘_s mu`` (Definition 6, Proposition 1 in [4]).
+    ``kappa = chi ∘_s mu`` (Definition 6 and Proposition 1 in [5]; the order is
+    Shannon's [4], the characterization Nasser's [11]).
 
     The channels may have *different* input/output alphabets.
 
@@ -899,30 +798,3 @@ def blackwell_order_joint(dist, S, Y, Z):
     """
     kappa, mu, _ = channels_from_joint(dist, S, Y, Z)
     return is_output_degraded(mu, kappa)
-
-
-# ── Internal helpers ───────────────────────────────────────────────────────
-
-
-def _softmax(logits):
-    """Numerically stable softmax."""
-    x = np.asarray(logits, dtype=float)
-    x = x - x.max()
-    e = np.exp(x)
-    return e / e.sum()
-
-
-def _multistart_simplex_opt(neg_func, n, nstarts=10):
-    """
-    Maximize ``-neg_func(logits)`` over the probability simplex via
-    multiple random starts, returning the best (most positive) value
-    of ``-neg_func``.
-    """
-    best = np.inf
-    rng = np.random.default_rng(0)
-    for _ in range(nstarts):
-        x0 = rng.standard_normal(n) * 0.5
-        res = minimize(neg_func, x0, method="L-BFGS-B", options={"maxiter": 500})
-        if res.fun < best:
-            best = res.fun
-    return -best

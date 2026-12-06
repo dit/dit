@@ -54,8 +54,8 @@ from dit.pid.pid import BaseIncompletePID
 
 # options keeping the optimization-based measures fast and reproducible
 OPTIONS = {
-    PID_MC: {"niter": 3, "rng": 0},
-    PID_LN: {"niter": 3, "rng": 0},
+    PID_MC: {"rng": 0},
+    PID_LN: {"rng": 0},
     PID_IPID: {"niter": 2, "rng": 0},
     PID_DeltaLambda: {"niter": 2, "rng": 0},
 }
