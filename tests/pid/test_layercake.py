@@ -51,6 +51,25 @@ def test_max_unique_atoms(name):
         assert atoms.get((source,), 0.0) == pytest.approx(drivers[source].unique, abs=1e-9)
 
 
+def test_permutation_closed_forms():
+    """Every source of the four-element permutation reaches the target through one channel: MMI
+    has no unique information, and the maximal unique decomposition gives each source all of it."""
+    d = trivariates["permutation"]
+    third = np.log2(4 / 3)
+    assert mmi_atoms(d) == pytest.approx(
+        {((0,), (1,), (2,)): third, ((0, 1), (0, 2), (1, 2)): np.log2(3 / 2), ((0, 1, 2),): 1.0}
+    )
+    assert max_unique_atoms(d) == pytest.approx(
+        {
+            ((0,),): third,
+            ((1,),): third,
+            ((2,),): third,
+            ((0, 1), (0, 2), (1, 2)): np.log2(9 / 8),
+            ((0, 1, 2),): np.log2(3 / 2),
+        }
+    )
+
+
 @pytest.mark.parametrize("name", sorted(bivariates))
 def test_max_unique_atoms_two_sources_is_hifi(name):
     d = bivariates[name]

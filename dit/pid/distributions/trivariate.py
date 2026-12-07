@@ -2,7 +2,7 @@
 Example trivariate distributions. The last index is designed to be the output.
 """
 
-from itertools import product
+from itertools import permutations, product
 
 from ...distconst import uniform
 from ...example_dists import jeff
@@ -16,6 +16,7 @@ __all__ = (
     "jeff_3",
     "max_min",
     "null",
+    "perm",
     "rdn",
     "shared_xor",
     "sum_",
@@ -94,3 +95,9 @@ max_min = uniform(["0000", "1001", "1010", "1111"])
 # Redundancy with the copy and synergy with the partner cancel against (X1, X2), so every
 # nonnegative PID has a bit of overlap there (vansanten2026between, Example 1)
 copy_partner = uniform(f"{2 * a + b}{a}{c}{2 * a + (b ^ c)}" for a, b, c in product((0, 1), repeat=3))
+
+# the inputs and output all differ: uniform over the permutations of 0123. as in the bivariate
+# case, every input reaches the output through the same channel: mmi and broja find no unique
+# information, while the maximal unique decomposition gives each input all of its log2(4/3) bits.
+# no published source is known.
+perm = uniform("".join(p) for p in permutations("0123"))

@@ -73,6 +73,17 @@ def test_pid_broja2():
             assert pid[atom] == pytest.approx(0.0, abs=1e-4)
 
 
+def test_pid_broja_permutation():
+    """
+    Every source of the four-element permutation reaches the target through one channel, so
+    ibroja finds no unique information and agrees with immi.
+    """
+    pid = PID_BROJA(trivariates["permutation"])
+    expected = {((0,), (1,), (2,)): np.log2(4 / 3), ((0, 1), (0, 2), (1, 2)): np.log2(3 / 2), ((0, 1, 2),): 1.0}
+    for atom in pid._lattice:
+        assert pid[atom] == pytest.approx(expected.get(atom, 0.0), abs=1e-4)
+
+
 def test_pid_broja3():
     """
     Test that iproj and ibroja are the same on reduced or.

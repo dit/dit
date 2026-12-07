@@ -1440,6 +1440,19 @@ chosen endpoint. All information values are plain numbers in the PID's
 logarithmic units; ``position`` is dimensionless. ``unique_bounds`` follows the
 supplied source order.
 
+Measures can disagree across the whole segment. In ``bivariates['permutation']``
+the inputs and the output always differ: the distribution is uniform over the six
+permutations of 0, 1, 2. Given either input, the output is uniform on the other two
+values, so both inputs reach it through the same channel. Measures that depend only
+on the source-target channels, such as BROJA and MMI, count the
+:math:`\log_2(3/2)` bits each input carries as redundancy, while Hi-Fi and SX find
+no redundancy at all. The signed RA leaves the segment, with redundancy
+:math:`\log_2(3/4)`:
+
+.. ipython::
+
+   In [100]: compare_measures(bivariates['permutation'], pids=[PID_MMI, PID_BROJA, PID_dep, PID_HiFi, PID_SX, PID_RA], overlap=True)
+
 The nested reference families also give useful checks for these particular
 bivariate measures:
 
@@ -1566,6 +1579,16 @@ The redundancy :math:`\min_{B \in \beta} g(B)` of a nondecreasing set function :
    In [86]: from dit.pid import mmi_atoms
 
    In [87]: {node: round(atom, 4) for node, atom in mmi_atoms(trivariates['sum']).items()}
+
+On ``trivariates['permutation']``, uniform over the permutations of 0, 1, 2, 3, the two are as far apart as they can be. Every source reaches the target through the same channel, so MMI finds no unique information, while :func:`max_unique_atoms` gives each source all of its :math:`\log_2(4/3)` bits:
+
+.. ipython::
+
+   In [101]: {node: round(atom, 4) for node, atom in mmi_atoms(trivariates['permutation']).items()}
+
+   In [102]: from dit.pid import max_unique_atoms
+
+   In [103]: {node: round(atom, 4) for node, atom in max_unique_atoms(trivariates['permutation']).items()}
 
 .. autofunction:: mmi_atoms
    :no-index:
