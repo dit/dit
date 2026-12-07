@@ -55,4 +55,5 @@ trivariates = {
     "dbl xor": trivariate.dblxor,
     "max min": trivariate.max_min,
     "copy partner": trivariate.copy_partner,
+    "permutation": trivariate.perm,
 }

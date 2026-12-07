@@ -1580,6 +1580,16 @@ The redundancy :math:`\min_{B \in \beta} g(B)` of a nondecreasing set function :
 
    In [87]: {node: round(atom, 4) for node, atom in mmi_atoms(trivariates['sum']).items()}
 
+On ``trivariates['permutation']``, uniform over the permutations of 0, 1, 2, 3, the two are as far apart as they can be. Every source reaches the target through the same channel, so MMI finds no unique information, while :func:`max_unique_atoms` gives each source all of its :math:`\log_2(4/3)` bits:
+
+.. ipython::
+
+   In [101]: {node: round(atom, 4) for node, atom in mmi_atoms(trivariates['permutation']).items()}
+
+   In [102]: from dit.pid import max_unique_atoms
+
+   In [103]: {node: round(atom, 4) for node, atom in max_unique_atoms(trivariates['permutation']).items()}
+
 .. autofunction:: mmi_atoms
    :no-index:
 
