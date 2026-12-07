@@ -4,6 +4,7 @@ Tests for dit.pid.measures._channel_lp (used by PID_MC and PID_LN) and dit.pid.m
 """
 
 import itertools
+import types
 
 import numpy as np
 import pytest
@@ -196,3 +197,77 @@ def test_admissible_mixture():
     assert SG.violations(M, channels, rng)[0][0] <= 1e-10
     assert _mi(pi_t, A) - 1e-12 <= _mi(pi_t, M) <= _mi(pi_t, Q)
     assert _mi(pi_t, M) <= DIFF_VALUES["mc"] + 1e-6
+
+
+def test_invalid_arguments():
+    """An unknown order, and fewer than one round, are refused."""
+    channels, pi_t = _channels(bivariates["diff"])
+    with pytest.raises(ValueError, match="order"):
+        LP.channel_lp_bounds(channels, pi_t, "degraded")
+    with pytest.raises(ValueError, match="max_rounds"):
+        LP.channel_lp_bounds(channels, pi_t, "mc", max_rounds=0)
+
+
+def test_solver_fallback(monkeypatch):
+    """
+    If HiGHS with tight tolerances fails, its defaults are tried, then its interior-point method;
+    if all fail, the program raises.
+    """
+    linprog = LP.linprog
+    failed = types.SimpleNamespace(success=False, message="failed")
+    calls = []
+
+    def ipm_only(c, **kw):
+        calls.append(kw["method"])
+        return linprog(c, **kw) if kw["method"] == "highs-ipm" else failed
+
+    c, lp = np.array([-1.0, -2.0]), {"A_ub": np.array([[1.0, 1.0]]), "b_ub": np.array([1.0]), "bounds": (0, None)}
+    monkeypatch.setattr(LP, "linprog", ipm_only)
+    assert LP._solve_lp(c, lp).fun == pytest.approx(-2.0)
+    assert calls == ["highs", "highs", "highs-ipm"]
+    monkeypatch.setattr(LP, "linprog", lambda c, **kw: failed)
+    with pytest.raises(RuntimeError, match="failed"):
+        LP._solve_lp(c, lp)
+
+
+def test_admissible_mixture_full():
+    """
+    The noiseless channel violates a vertex condition by an infinite amount, so it is mixed with
+    the optimal common degradation with lam = 1, which passes the check.
+    """
+    channels, pi_t = _channels(bivariates["diff"])
+    _, lambdas = _degradation_lp(channels, pi_t)
+    A = channels[0] @ lambdas[0]
+    Q = np.eye(len(pi_t))
+    rng = np.random.default_rng(0)
+    assert SG._lambda_star(Q, A, channels, rng, 1e-10, ()) == 1.0
+    M, lam = SG.admissible_mixture(Q, A, channels, rng)
+    assert lam == 1.0
+    assert SG.violations(M, channels, rng)[0][0] <= 1e-10
+    assert _mi(pi_t, M) == pytest.approx(_mi(pi_t, A), abs=1e-12)
+
+
+@pytest.mark.parametrize("k", [4, 5])
+def test_sampled_candidates(k):
+    """For four or more target values, the sampled method's check uses a grid and random points."""
+    P = SG._candidates(k, np.random.default_rng(0))
+    assert P.shape[1] == k and len(P) > 20000
+    assert np.allclose(P.sum(axis=1), 1) and (P >= 0).all()
+
+
+def test_vertex_condition_holds():
+    """A channel that satisfies every vertex condition needs no weight of A."""
+    channels, pi_t = _channels(bivariates["diff"])
+    _, lambdas = _degradation_lp(channels, pi_t)
+    A = channels[0] @ lambdas[0]
+    assert SG._lambda_star(A, A, channels, np.random.default_rng(0), 1e-10, ()) == 0.0
+
+
+def test_admissible_mixture_gives_up(monkeypatch):
+    """If the mixture still fails the check after `max_steps` steps, A itself is returned."""
+    channels, pi_t = _channels(bivariates["diff"])
+    _, lambdas = _degradation_lp(channels, pi_t)
+    A = channels[0] @ lambdas[0]
+    monkeypatch.setattr(SG, "violations", lambda M, channels, rng: [(1.0, np.array([0.5, 0.5]))])
+    M, lam = SG.admissible_mixture(channels[0], A, channels, np.random.default_rng(0), max_steps=1)
+    assert lam == 1.0 and M is A
