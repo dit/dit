@@ -36,6 +36,7 @@ bivariates = {
     "not two": bivariate.not_two,
     "pnt. unq.": bivariate.pwu,
     "erase": bivariate.erase,
+    "permutation": bivariate.perm,
 }
 
 trivariates = {

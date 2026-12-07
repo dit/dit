@@ -9,14 +9,17 @@ from dit import Distribution, ditParams
 from dit.multivariate import coinformation
 from dit.pid import (
     PED_CS,
+    PID_BROJA,
     PID_CCS,
     PID_MMI,
     PID_PM,
     PID_PR,
     PID_RA,
+    PID_SX,
     PID_WB,
     PID_dep,
     PID_dep_b,
+    PID_HiFi,
     PIDOverlap,
     pid_overlap,
 )
@@ -67,6 +70,26 @@ def test_signed_positions_not_clipped():
     assert below.position < 0.0
     assert above.delta > above.delta_max
     assert above.position > 1.0
+
+
+@pytest.mark.parametrize(
+    ("measure", "delta"),
+    [
+        (PID_MMI, np.log2(3 / 2)),
+        (PID_BROJA, np.log2(3 / 2)),
+        (PID_dep, np.log2(9 / 8) / 2),
+        (PID_HiFi, 0.0),
+        (PID_PR, 0.0),
+        (PID_SX, 0.0),
+        (PID_RA, np.log2(3 / 4)),
+    ],
+)
+def test_permutation_spans_segment(measure, delta):
+    """Both inputs reach the output through one channel; the measures span the whole segment, and RA leaves it."""
+    result = pid_overlap(measure(bivariates["permutation"]))
+    assert result.coinformation == pytest.approx(np.log2(3 / 4))
+    assert result.delta_max == pytest.approx(np.log2(3 / 2))
+    assert result.delta == pytest.approx(delta, abs=1e-5)
 
 
 @pytest.mark.parametrize("measure", [PID_MMI, PID_WB, PID_dep, PID_PR, PID_PM, PID_RA])

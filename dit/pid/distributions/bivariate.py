@@ -19,6 +19,7 @@ __all__ = (
     "jeff_2",
     "not_two",
     "null",
+    "perm",
     "prob_1",
     "prob_2",
     "pwu",
@@ -123,3 +124,9 @@ w = uniform(["001", "010", "100"])
 # erase distribution. two-way secret key agreement rate is non-zero, even though
 # both one-way secret key agreement rates are zero.
 erase = erasure(rdn)
+
+# the inputs and output all differ: uniform over the permutations of 012. both inputs
+# reach the output through the same channel, and the measures span the whole segment
+# of nonnegative decompositions: broja and mmi find no unique information, hi-fi and
+# sx no redundancy. no published source is known.
+perm = uniform(["012", "021", "102", "120", "201", "210"])
