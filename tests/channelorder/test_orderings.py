@@ -6,11 +6,13 @@ Uses concrete channel examples from [Banerjee 2025] and standard
 information-theoretic constructions.
 """
 
+import math
+
 import numpy as np
 import pytest
 from scipy.optimize import brentq
 
-from dit.channelorder._order_search import _channel_values, largest_violation
+from dit.channelorder._order_search import MAX_ROWS, _channel_values, _simplex_points, largest_violation
 from dit.channelorder.orderings import (
     _is_c_symmetric,
     blackwell_order_joint,
@@ -459,6 +461,21 @@ class TestGaps:
                     check(mu, kappa)
         with pytest.raises(ValueError, match="order"):
             largest_violation(np.eye(2), np.eye(2), "degraded")
+
+    def test_grids_capped(self):
+        """A grid that would exceed MAX_ROWS rows is made coarser."""
+        points = _simplex_points(30, 6)
+        assert len(points) == math.comb(4 + 29, 29) <= MAX_ROWS < math.comb(5 + 29, 29)
+        assert np.allclose(points.sum(axis=1), 1)
+
+    def test_untested_size_warns(self):
+        """Channels with more than four inputs give a warning, which points at the caller."""
+        rng = np.random.default_rng(0)
+        mu = rng.dirichlet(np.ones(3), size=5)
+        with pytest.warns(UserWarning, match="tested on channels with at most 4") as record:
+            gap, _ = more_capable_gap(mu, mu @ rng.dirichlet(np.ones(2), size=3))
+        assert [w.filename for w in record if "at most 4" in str(w.message)] == [__file__]
+        assert gap <= 1e-6  # the second channel is a degradation of the first
 
     def test_channel_values_tiny_priors(self):
         """The information is finite and correct for priors with entries as small as 1e-300."""

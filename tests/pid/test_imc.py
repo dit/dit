@@ -9,8 +9,9 @@ import pytest
 
 from dit import Distribution
 from dit.pid.distributions import bivariates
+from dit.pid.measures import imc
 from dit.pid.measures._channel_lp import channel_lp_bounds
-from dit.pid.measures.ideg import PID_Deg, _source_channels
+from dit.pid.measures.ideg import PID_Deg, _degradation_lp, _source_channels
 from dit.pid.measures.imc import PID_MC, _more_capable_ii
 from dit.pid.measures.immi import PID_MMI
 
@@ -181,3 +182,39 @@ def test_pid_mc_method():
         assert PID_MC(d, ((0,), (1,)), (2,), niter=3)[((0,), (1,))] == default
     with pytest.raises(ValueError, match="method"):
         PID_MC(d, ((0,), (1,)), (2,), method="exact")
+
+
+def test_pid_mc_sampled_options():
+    """
+    The sampled search with its options given, no interior samples and no rounds of constraint
+    generation, still returns the value of a channel that passes the global check.
+    """
+    channels, pi_t = _source_channels(bivariates["diff"], ((0,), (1,)), (2,))
+    value = _more_capable_ii(channels, pi_t, n_q=3, n_samples=0, niter=2, seed=0, rounds=0)
+    assert _degradation_lp(channels, pi_t)[0] - 1e-9 <= value <= 0.2349096 + 1e-6  # I_mc (test_pid_mc_method)
+
+
+def test_pid_mc_sampled_exact_bounds(monkeypatch):
+    """
+    When the bounds of `quick_bounds` meet (AND: I_d = min_i I(T; Y_i)), the sampled method returns
+    their value without a search.
+    """
+
+    def no_search(*args, **kwargs):
+        raise AssertionError("the search was run")
+
+    monkeypatch.setattr(imc, "_more_capable_ii", no_search)
+    d = bivariates["and"]
+    assert PID_MC(d, ((0,), (1,)), (2,), method="sampled")[((0,), (1,))] == pytest.approx(0.311278, abs=1e-6)
+
+
+def test_pid_mc_sampled_search_fails(monkeypatch):
+    """If every start of the local search fails, the sampled method returns the value of the common degradation."""
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("SLSQP failed")
+
+    channels, pi_t = _source_channels(bivariates["diff"], ((0,), (1,)), (2,))
+    monkeypatch.setattr(imc, "minimize", fail)
+    value = _more_capable_ii(channels, pi_t, n_q=3, niter=2, seed=0)
+    assert value == pytest.approx(_degradation_lp(channels, pi_t)[0], abs=1e-12)
