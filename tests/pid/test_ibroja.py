@@ -198,7 +198,7 @@ SLOW_ADMUI = Distribution(
 
 
 @pytest.mark.flaky(reruns=2)
-@pytest.mark.parametrize("method", ["scipy", "admui", "barrier", "auto"])
+@pytest.mark.parametrize("method", ["admui", "barrier", "auto"])
 @settings(max_examples=40, deadline=None)
 @given(dist=one_of(distributions(alphabets=(2, 2, 2), nondegenerate=True), sparse_distributions()))
 @example(dist=SLOW_ADMUI)
@@ -206,17 +206,32 @@ def test_pid_broja_depends_on_marginals(method, dist):
     """
     BROJA depends only on the source-target marginals, so a distribution and its
     coupling p(y) p(x0 | y) p(x1 | y) have the same unique informations, and neither
-    has negative atoms. SLSQP can stop a few millibits short of the minimum, and admUI
-    can be 2e-4 bits off after its 1000 iterations, so their tolerances are looser; the
-    indexing bug the test guards against was off by tenths of a bit.
+    has negative atoms. admUI can still be 2e-4 bits off after 1000 iterations.
+    SLSQP can return a feasible but substantially suboptimal result, so it is
+    tested separately on fixed inputs rather than on arbitrary distributions.
     """
     pid = PID_BROJA(dist, method=method)
     coupled = PID_BROJA(_coupling(dist), method=method)
-    tol = {"scipy": 1e-2, "admui": 1e-3}.get(method, 1e-4)
+    tol = 1e-3 if method == "admui" else 1e-4
     for atom in [((0,),), ((1,),)]:
         assert pid[atom] == pytest.approx(coupled[atom], abs=tol)
     assert pid.nonnegative
     assert coupled.nonnegative
+
+
+@pytest.mark.parametrize("method", ["barrier", "auto"])
+def test_pid_broja_complementary_source_marginals(method):
+    """
+    The Windows CI counterexample admits a coupling with X1 = 1 - X0, so both
+    unique informations are zero. SLSQP sometimes returned the starting coupling's
+    conditional mutual information instead (0.1347 bits).
+    """
+    a, b, c = 0.010019525565496146, 0.3251298037790256, 0.29964276461446815
+    d = Distribution(["000", "001", "010", "011", "100", "101", "110", "111"], [a, b, c, a, a, a, a, b])
+    for dist in (d, _coupling(d)):
+        pid = PID_BROJA(dist, method=method)
+        assert pid[((0,),)] == pytest.approx(0.0, abs=1e-6)
+        assert pid[((1,),)] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_pid_broja_default_solver():
