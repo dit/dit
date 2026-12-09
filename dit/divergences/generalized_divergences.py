@@ -102,6 +102,34 @@ def _log_power(x, e):
         return np.where(x > 0, e * np.log(x), np.inf if e < 0 else -np.inf)
 
 
+def _log_hellinger_sum(dist1, dist2, alpha, rvs):
+    """
+    ``log(hellinger_sum(dist1, dist2, alpha, rvs))``, without under- or overflow and
+    without losing the digits of a sum close to 1.
+    """
+    alpha = float(alpha)
+    ps, qs = _union_pmfs(dist1, dist2, rvs)
+    # The powers under- and overflow at large alpha, so stay in log space.
+    log_sum = logsumexp(_log_power(ps, alpha) + _log_power(qs, 1 - alpha))
+    if abs(log_sum) < 0.1:
+        # sum(p**a * q**(1 - a)) = 1 + sum(p * (p**(a - 1) * q**(1 - a) - 1)), since p sums to 1. Working with
+        # the second term keeps the digits that the log loses when the sum is close to 1. Near a = 1 it usually
+        # is, but not if the pmfs barely overlap, so check the sum and not alpha.
+        ps, qs = ps[ps > 0], qs[ps > 0]
+        log_sum = np.log1p(np.sum(ps * np.expm1(_log_power(ps, alpha - 1) + _log_power(qs, 1 - alpha))))
+    return log_sum
+
+
+def _hellinger_sum_minus_one(dist1, dist2, alpha, rvs):
+    """
+    ``hellinger_sum(dist1, dist2, alpha, rvs) - 1``, keeping the digits that the
+    subtraction would lose. Symbolic pmfs use the plain sum, which is exact.
+    """
+    if dist1.is_symbolic() or dist2.is_symbolic():
+        return hellinger_sum(dist1, dist2, alpha, rvs) - 1
+    return np.expm1(_log_hellinger_sum(dist1, dist2, alpha, rvs))
+
+
 def hellinger_sum(dist1, dist2, alpha=1.0, rvs=None):
     """
     The Hellinger sum/integral of `dist1` and `dist2`, used to define other
@@ -164,8 +192,7 @@ def hellinger_divergence(dist1, dist2, alpha=1.0, rvs=None):
     """
     if alpha == 1:
         return _kl_nats(dist1, dist2, rvs)
-    s = hellinger_sum(dist1, dist2, rvs=rvs, alpha=alpha)
-    return (s - 1) / (alpha - 1)
+    return _hellinger_sum_minus_one(dist1, dist2, alpha, rvs) / (alpha - 1)
 
 
 def tsallis_divergence(dist1, dist2, alpha=1.0, rvs=None):
@@ -200,8 +227,7 @@ def tsallis_divergence(dist1, dist2, alpha=1.0, rvs=None):
     if alpha == 1:
         div = _kl_nats(dist1, dist2, rvs)
     else:
-        s = hellinger_sum(dist1, dist2, rvs=rvs, alpha=alpha)
-        div = (s - 1) / (alpha - 1)
+        div = _hellinger_sum_minus_one(dist1, dist2, alpha, rvs) / (alpha - 1)
     return div
 
 
@@ -244,19 +270,7 @@ def renyi_divergence(dist1, dist2, alpha=1, rvs=None):
         support = ps > 0
         div = np.inf if (qs[support] <= 0).any() else np.log2(np.max(ps[support] / qs[support]))
     else:
-        alpha = float(alpha)
-        ps, qs = _union_pmfs(dist1, dist2, rvs)
-        support = ps > 0
-        if abs(alpha - 1) < 0.1 and (qs[support] > 0).all():
-            # sum(p**a * q**(1 - a)) = 1 + sum(p * expm1((a - 1) * log(p / q))), since p sums to 1. Working with
-            # the second term keeps the digits that the log of the sum would lose near a = 1. (The sum only
-            # approaches 1 if q covers the support of p.)
-            ps, qs = ps[support], qs[support]
-            log_sum = np.log1p(np.sum(ps * np.expm1((alpha - 1) * (np.log(ps) - np.log(qs)))))
-        else:
-            # The powers under- and overflow at large alpha, so stay in log space.
-            log_sum = logsumexp(_log_power(ps, alpha) + _log_power(qs, 1 - alpha))
-        div = log_sum / ((alpha - 1) * np.log(2))
+        div = _log_hellinger_sum(dist1, dist2, alpha, rvs) / ((alpha - 1) * np.log(2))
     return div
 
 
