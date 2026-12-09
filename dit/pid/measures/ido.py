@@ -112,6 +112,7 @@ class PID_Do(BaseBivariatePID):
     """
 
     _name = "I_do"
+    LATTICE_MONOTONICITY = False  # synergy can be negative, as for MES
 
     @staticmethod
     def _measure(d, sources, target):

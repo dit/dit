@@ -26,7 +26,7 @@ from dit.pid import (
 )
 from dit.pid.measures import __all_pids
 
-from .test_degenerate import OPTIONS
+from .test_degenerate import OPTIONS, SIGNED_INCOMPLETE
 
 P = {0: 1 / 2, 1: 1 / 4, 2: 1 / 4}  # 1.5 bits of entropy
 LOG2_3 = np.log2(3)
@@ -79,7 +79,12 @@ def test_three_sources_in_bits(measure):
     pid = measure(_from_table({(x, x, x, x): p for x, p in P.items()}), **OPTIONS.get(measure, {}))
     bottom = ((0,), (1,), (2,))
     atoms = {node: pid.get_pi(node) for node in pid._lattice}
-    assert atoms == pytest.approx({node: 1.5 if node == bottom else 0 for node in atoms}, abs=1e-5)
+    if measure in SIGNED_INCOMPLETE:
+        assert pid.get_red(((0,), (1,))) == pytest.approx(1.5, abs=1e-5)
+        assert np.isnan(atoms[bottom]) and not pid.complete
+        assert all(abs(value) <= 1e-5 for value in atoms.values() if np.isfinite(value))
+    else:
+        assert atoms == pytest.approx({node: 1.5 if node == bottom else 0 for node in atoms}, abs=1e-5)
 
 
 DECOMPOSITIONS = [

@@ -191,7 +191,7 @@ def test_requires_two_sources(sources):
 def test_inconsistent_pid():
     """A quadruple that fails the PID equations has no single overlap parameter."""
     with pytest.raises(ValueError, match="consistent"):
-        pid_overlap(PID_dep_b(bivariates["simple"]))
+        pid_overlap(PID_dep_b(bivariates["simple"], pis={((0, 1),): 0.0}))
 
 
 def test_incomplete_pid():
@@ -236,12 +236,12 @@ def test_compare_measures_overlap(capsys):
     )
 
 
-def test_compare_measures_overlap_nan(capsys):
-    """Collapsed segments and inconsistent decompositions have no position."""
+def test_compare_measures_overlap_collapsed(capsys):
+    """Collapsed segments have no normalized position even for signed decompositions."""
     compare_measures(bivariates["simple"], pids=[PID_MMI, PID_dep_b], overlap=True)
     rows = _table_rows(capsys.readouterr().out)
     assert rows["lambda"] == ["nan", "nan"]
-    assert rows["delta"][1] == "nan"
+    assert float(rows["delta"][1]) == pytest.approx(-0.229574, abs=1e-5)
 
 
 def test_compare_measures_overlap_two_sources():

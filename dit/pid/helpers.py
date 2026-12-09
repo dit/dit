@@ -189,9 +189,9 @@ def property_table(pids=None, props=None):
 
     Rows are properties and columns are measures: ✓ if the property is shown to
     hold, ✗ if it is shown to fail, n.a. if it does not apply, and ? if it is
-    undetermined. Marks are the footnotes of Table 5 of
-    :cite:`liardi2026landscape`, and ! flags a corrected entry; see
-    `BasePID.claims` for the caveats.
+    undetermined. The Lean scope row describes the exact formula, not the
+    numerical implementation. ! flags a corrected entry from Table 5 of
+    :cite:`liardi2026landscape`; see `BasePID.claims` for evidence and caveats.
 
     Parameters
     ----------
@@ -203,7 +203,12 @@ def property_table(pids=None, props=None):
     """
     pids = [pid for pid in __all_pids if claims_for(pid)] if pids is None else list(pids)
     keys = list(PROPERTIES) if props is None else [_resolve(prop) for prop in props]
-    table = build_table(field_names=["property"] + [pid._name for pid in pids], title="Claimed PID properties")
+    cards = [claims_for(pid) for pid in pids]
+    table = build_table(field_names=["property"] + [pid._name for pid in pids], title="PID property evidence")
+    scope = {"bivariate": "2 sources", "list": "source list", "coordinate": "coordinates"}
+    scopes = [next((scope[c.formal_scope] for c in card.values() if c.formal_scope), "—") for card in cards]
+    if any(s != "—" for s in scopes):
+        table.add_row(["Lean scope", *scopes])
     for key in keys:
-        table.add_row([key] + [str(claims_for(pid).get(key, "?")) for pid in pids])
+        table.add_row([key] + [str(card.get(key, "?")) for card in cards])
     print(table.get_string())

@@ -1064,7 +1064,15 @@ Banerjee leaves the properties of these decompositions to future study :cite:`ba
 Experimental Measures
 ---------------------
 
-Three variants of :math:`\Idep{\bullet}` take the unique information of a source from the dependency lattice of all the sources and the target, rather than of the source, the other sources together, and the target. With two sources :class:`PID_dep_a` is :math:`\Idep{\bullet}`, and :class:`PID_dep_b` only considers the edges that never constrain the sources among themselves, and gives inconsistent decompositions. The third only considers the edges that keep the joint distribution of the sources; it is the extension of :class:`PID_PR` to more sources, whose two-source case is the `Pairwise-reference PID`_ described above. These full dependency-lattice extensions remain experimental, and their lattices grow quickly with the number of sources.
+:class:`PID_dep_a` and :class:`PID_dep_b` take unique information from the full
+lattice of the sources and target, rather than pairing each source with the
+union of all the others. With two sources, ``dep_a`` is :math:`\Idep{\bullet}`.
+The reduced ``dep_b`` keeps only edges whose upper endpoint has no source-only
+maximal constraint involving multiple variables. With two sources this gives the
+signed :class:`PID_MES` decomposition: the atoms satisfy the accounting identities
+but synergy can be negative. With more sources, ``dep_b`` can be inconsistent.
+These full-lattice extensions remain experimental, and their lattices grow quickly
+with the number of sources.
 
 .. autoclass:: PID_dep_a
    :no-index:
@@ -1693,12 +1701,14 @@ Properties are named by the keys of :cite:`liardi2026landscape`, or by name (e.g
 
 Comparisons use the absolute tolerance ``atol`` (1e-5 by default); measures computed by numerical optimization may need a looser one. Checks that recompute the decomposition run the measure again, several times; additivity squares every alphabet, which is prohibitive for measures that search exhaustively or optimize large auxiliary variables, and slow for :math:`\Iprec{\bullet}` and :math:`\Ideg{\bullet}` with three or more sources, whose cones of common degradations then have very many extreme rays, so leave it out of ``props`` for them. Two-source measures do not define the redundancy of three or more collections, so comparisons that need one are undetermined, and their claims concern two sources only.
 
-The claims transcribe Table 5 of :cite:`liardi2026landscape`, whose footnote marks they keep († two sources only, § full support only, ‡ the pointwise version holds, ∥ global, \* supported by simulations), and the source chain rule results of :cite:`gutknecht2026partial`. :math:`\Ideg{\bullet}` is the same measure as :math:`\Iprec{\bullet}`, so it takes that column. Entries marked ! correct Table 5: by its own appendix, :math:`I_{\prec}` satisfies (\*); identical sources show that :math:`\Iwedge{\bullet}` violates (\*); 'rdn xor' shows that :math:`\Irr{\bullet}` violates the lower bound; the correlated two-bit copy shows that :math:`I_{rdr}` satisfies only one direction of the Blackwell property, and a fair bit seen through a binary symmetric and a binary erasure channel shows the same for :math:`\Iproj{\bullet}`; and 'max min' shows that :math:`\Igh{\bullet}` violates weak monotonicity, and so strong monotonicity, since its order :math:`Q - X - Y` is not transitive. Theorem 4.2 of Niu & Quinn, which Table 5 follows for :math:`I_{IG}`, does not hold: its full proof (:cite:`niu2021multivariate`, Theorem 3.4.3) stops at a stationary point of a functional that is unbounded below, and the redundancy is :math:`\log_2(1 + \sqrt{2}) - 4/3 = -0.062` on 'w', and -0.011 on a mixture of 'w' with a uniform distribution, which has full support; so :math:`I_{IG}` violates global and weak local positivity and the lower bound. The sign condition of :math:`\Iccs{\bullet}` drops outcomes where a source and a function of it disagree in sign, so it violates subset equality: for :math:`X_0 = a`, :math:`X_1 = (a, b)` and :math:`T = a \wedge b`, its redundancy is 0.458, while :math:`\I{X_0 : T} = 0.311`. Table 5's target equality for :math:`\Irav{\bullet}` concerns a single source and the target (its Proposition 37); with two sources it fails, as on 'uniform'. The monotonicity of :math:`\Ict{\bullet}` covers adding a source, not enlarging one: on 'max min', :math:`\Ict{\{0\}\{1\}} = 0.027` but :math:`\Ict{\{0\}\{1{:}2\}} = 0`. Nor does it satisfy target equality, since a copy of the target added as a source is a source like the others, through which every path must pass; on 'prob. 1', adding it changes the redundancy by 0.017. Both hold whichever paths are left out, so strong monotonicity fails too.
-
-The properties the literature leaves open, for the measures it does not cover and the source chain rule for those it does, are determined here; such claims have no source. Each failure rests on a counterexample, which its caveat names and :func:`~dit.pid.properties.check_property` reproduces, and each success on a short argument, which its caveat gives. For example, the redundancy of :class:`PID_RA` is the co-information of the pairwise maximum-entropy distribution, which is the distribution itself when one variable is a function of another, so it satisfies subset equality, and it is additive, since the maximum-entropy distribution of two independent systems is the product of theirs; and since every channel is less capable than the target itself, :math:`\Imc{\bullet}` satisfies target equality.
+The columns of ``property_table`` describe measures, not the particular
+sampled decompositions shown beside them. See :ref:`pid_evidence` for the
+scope, provenance and result highlights for each measure.
 
 .. autoclass:: dit.pid.properties.PropertyCheck
    :no-index:
    :members:
 
 .. autofunction:: dit.pid.helpers.property_table
+
+.. include:: pid_evidence.inc

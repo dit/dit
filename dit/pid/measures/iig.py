@@ -235,6 +235,7 @@ class PID_IG(BaseBivariatePID):
     """
 
     _name = "I_IG"
+    LATTICE_MONOTONICITY = False  # even redundancy can be negative
 
     @staticmethod
     def _measure(d, sources, target):
