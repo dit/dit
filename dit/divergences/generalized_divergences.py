@@ -3,6 +3,7 @@ The Kullback-Leibler divergence.
 """
 
 import numpy as np
+from scipy.special import logsumexp
 
 from ..helpers import as_linear, normalize_pmfs, normalize_rvs
 from ..utils import flatten, unitful
@@ -91,6 +92,14 @@ def _power(x, e):
     """
     with np.errstate(divide="ignore"):
         return np.where(x > 0, np.power(x, e), np.inf if e < 0 else 0.0)
+
+
+def _log_power(x, e):
+    """
+    ``log(_power(x, e))``, without computing ``x**e``, which can under- or overflow.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(x > 0, e * np.log(x), np.inf if e < 0 else -np.inf)
 
 
 def hellinger_sum(dist1, dist2, alpha=1.0, rvs=None):
@@ -235,8 +244,19 @@ def renyi_divergence(dist1, dist2, alpha=1, rvs=None):
         support = ps > 0
         div = np.inf if (qs[support] <= 0).any() else np.log2(np.max(ps[support] / qs[support]))
     else:
-        s = hellinger_sum(dist1, dist2, rvs=rvs, alpha=alpha)
-        div = np.log2(s) / (alpha - 1.0)
+        alpha = float(alpha)
+        ps, qs = _union_pmfs(dist1, dist2, rvs)
+        support = ps > 0
+        if abs(alpha - 1) < 0.1 and (qs[support] > 0).all():
+            # sum(p**a * q**(1 - a)) = 1 + sum(p * expm1((a - 1) * log(p / q))), since p sums to 1. Working with
+            # the second term keeps the digits that the log of the sum would lose near a = 1. (The sum only
+            # approaches 1 if q covers the support of p.)
+            ps, qs = ps[support], qs[support]
+            log_sum = np.log1p(np.sum(ps * np.expm1((alpha - 1) * (np.log(ps) - np.log(qs)))))
+        else:
+            # The powers under- and overflow at large alpha, so stay in log space.
+            log_sum = logsumexp(_log_power(ps, alpha) + _log_power(qs, 1 - alpha))
+        div = log_sum / ((alpha - 1) * np.log(2))
     return div
 
 
