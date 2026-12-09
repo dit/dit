@@ -62,14 +62,15 @@ OPTIONS = {
 
 MEASURES = [pytest.param(measure, id=measure.__name__) for measure in __all_pids]
 
-# measures known to give inconsistent unique informations (secret key rates and
-# reconstructability analysis), so that the values filled into a lattice depend on
-# which of the inconsistent equations are used
-INCONSISTENT = {PID_SKAR_nw, PID_SKAR_owa, PID_SKAR_owb, PID_SKAR_tw, PID_RA, PID_dep_b}
+# Directed secret-key premeasures can give inconsistent bivariate uniques.
+INCONSISTENT = {PID_SKAR_nw, PID_SKAR_owa, PID_SKAR_owb, PID_SKAR_tw}
 
-# measures whose redundancy of two copies of a source is less than its information:
-# they fail subset equality (I_do, and I_ME* which equals it)
-NOT_SUBSET_EQUAL = {PID_Do, PID_MES}
+# These signed measures now leave unknown three-source values unfilled rather
+# than inferring from nonnegativity of all atoms.
+SIGNED_INCOMPLETE = {PID_RA, PID_dep_b, PID_MES, PID_Do, PID_IG}
+
+# A noisy duplicate need not share all its information under the CI reference.
+NOT_SUBSET_EQUAL = {PID_Do, PID_MES, PID_dep_b}
 
 # without ECOS (as on Windows CI) BROJA is computed by the barrier method, accurate to ~1e-8
 ATOL = {
@@ -187,13 +188,16 @@ def test_constant_third_source(measure):
     for (a, b, t), p in zip(itertools.product("01", repeat=3), rng.dirichlet(np.ones(8)), strict=True):
         table[(a, b, "0", t)] = p
     dist = _from_table(table)
-    if measure in INCONSISTENT:
-        pytest.skip("inconsistent unique informations")
+    if measure in INCONSISTENT | {PID_RA, PID_dep_b}:
+        pytest.skip("multivariate uniques are not covered by the bivariate formula")
     pid = _pid(measure, dist, [[0], [1], [2]], [3])
     two = _pid(measure, dist, [[0], [1]], [3])
     atol = _atol(measure)
     for node in pid._lattice:
         red = pid.get_red(node)
+        if len(node) > 2 and measure in SIGNED_INCOMPLETE:
+            assert np.isnan(red), node
+            continue
         if any(element == (2,) for element in node):
             assert red == pytest.approx(0.0, abs=atol), node
             continue

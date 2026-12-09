@@ -325,7 +325,7 @@ def test_pid_overlap_pair_requires_finite_consistent():
     with pytest.raises(ValueError, match="finite"):
         pid_overlap(pid, pair=((0,), (1,)))
     with pytest.raises(ValueError, match="consistent"):
-        pid_overlap(PID_dep_b(bivariates["simple"]), pair=((0,), (1,)))
+        pid_overlap(PID_dep_b(bivariates["simple"], pis={((0, 1),): 0.0}), pair=((0,), (1,)))
 
 
 def test_bad_pairs():

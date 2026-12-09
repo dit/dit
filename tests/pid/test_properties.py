@@ -391,18 +391,35 @@ def test_units():
 
 def test_claims():
     """
-    Claims transcribe Table 5 of Liardi et al. and the source chain rule results of Gutknecht.
+    Claims merge the published table with exact finite evidence and scope.
     """
     assert PID_WB.claims()["LP1"].holds is True
     assert PID_WB.claims()["SCR"].holds is False
     assert PID_SX.claims()["SCR"].holds is True
     assert PID_BROJA.claims()["LP1"].holds is None
-    assert str(PID_RAV.claims()["M0"]) == "✓†"
-    assert str(PID_IG.claims()["TM"]) == "✓*"
-    assert str(PID_Proj.claims()["CO"]) == "✓§"
-    assert str(PID_WB.claims()["DI"]) == "✗∥"
+    assert PID_RAV.claims()["M0"].holds is False
+    assert "two-source theorem" in PID_RAV.claims()["M0"].caveat
+    assert str(PID_IG.claims()["TM"]) == "✗!"
+    assert PID_Proj.claims()["CO"].holds is False
+    assert "full-support CO is not refuted" in PID_Proj.claims()["CO"].caveat
+    assert str(PID_WB.claims()["DI"]) == "✗"
     assert str(PID_SX.claims()["GP"]) == "✗‡"
     assert claims_for("PID_WB") == PID_WB.claims() == claims_for(PID_WB(bivariates["and"]))
+
+
+def test_claim_scopes():
+    """
+    The exact default formulas get their Lean scope, including exceptional cases.
+    """
+    ccs = PID_CCS.claims()
+    assert ccs["S0"].formal_scope == "bivariate"
+    assert not ccs["LP1"].formal_revision
+    assert PID_CT.claims()["S0"].formal_scope == "list"
+    ci = claims_for("PID_CI")
+    assert ci["SR"].formal_scope == "coordinate" and ci["SR"].formal_revision
+    assert all(not c.formal_revision for key, c in ci.items() if key != "SR")
+    assert "penalty weight 1" in claims_for("PID_DeltaLambda")["AD"].caveat
+    assert not any(c.formal_revision for c in claims_for("PID_SKAR_tw_UI").values())
 
 
 def test_claims_corrections():
@@ -450,7 +467,8 @@ def test_claims_degradation():
     assert deg["LP1"].holds is False
     for key in prec:
         assert deg[key].holds == prec[key].holds
-        assert deg[key].caveat.endswith("as for I_prec, the same measure")
+        assert deg[key].formal_revision == prec[key].formal_revision
+        assert deg[key].caveat.endswith("same exact formula as PID_Prec in this scope")
 
 
 def test_claims_local_positivity():
@@ -556,6 +574,10 @@ COUNTEREXAMPLES = {
     ("PID_CT", "M0"): (MAX_MIN, None, {}),
     ("PID_CT", "TE"): (bivariates["prob. 1"], None, {}),
     ("PID_CT", "M1"): (bivariates["prob. 1"], None, {}),
+    ("PID_CT", "TM"): (Distribution(["0000", "0001", "0100", "1110"], [0.25] * 4), TWO, {}),
+    ("PID_RAV", "TE"): (bivariates["uniform"], None, {}),
+    ("PID_RAV", "M0"): (MAX_MIN, None, {}),
+    ("PID_IG", "TM"): (Distribution(["0010", "0100", "1000"], [1 / 3] * 3), TWO, {}),
     ("PID_IG", "GP"): (bivariates["w"], None, {}),
     ("PID_IG", "LP0"): (bivariates["w"], None, {}),
     ("PID_IG", "LP"): (bivariates["w"], None, {}),
@@ -570,7 +592,6 @@ COUNTEREXAMPLES = {
     ("PID_RA", "TM"): (AND_XOR, TWO, {}),
     ("PID_RA", "TC"): (XOR_AND_NOISE, TWO, {}),
     ("PID_RA", "LB"): (bivariates["sum"], None, {}),
-    ("PID_RA", "S1"): (bivariates["sum"], None, {}),
     ("PID_RA", "*"): (bivariates["sum"], None, {}),
     ("PID_RA", "BP"): (bivariates["sum"], None, {}),
     ("PID_PR", "TM"): (OR_XOR, TWO, {}),
@@ -654,14 +675,13 @@ SLOW = {
 
 def test_counterexamples_complete():
     """
-    Every failure claimed without a source, and every corrected failure, has its
-    counterexample listed.
+    Every dit-only failure without a literature source has an executable witness.
+    Refuted Lean cells already have witnesses in their respective scorecards.
     """
-    listed = set(COUNTEREXAMPLES)
     for measure, claims in _CLAIMS.items():
         for key, claim in claims.items():
-            if claim.holds is False and (claim.source == "" or claim.mark == "!"):
-                assert (measure, key) in listed, (measure, key)
+            if claim.holds is False and not claim.formal_revision and (not claim.source or claim.mark == "!"):
+                assert (measure, key) in COUNTEREXAMPLES, (measure, key)
 
 
 def test_blackwell_property_excludes_target_monotonicity():
@@ -747,5 +767,6 @@ def test_property_table(capsys):
     out = capsys.readouterr().out
     assert "I_min" in out
     assert "SCR" in out
+    assert "Lean scope" in out and "source list" in out
     property_table()
     assert "I_∧" in capsys.readouterr().out

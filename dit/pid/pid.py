@@ -739,8 +739,9 @@ class BasePID(metaclass=ABCMeta):
     @classmethod
     def claims(cls):
         """
-        The properties claimed for this measure: those shown in the literature,
-        and those determined in dit, which carry their evidence in the caveat.
+        Evidence for this measure from the literature, finite Lean scorecards,
+        and implementation checks. Claims concern the exact formulas at default
+        parameters, not the accuracy of numerical solvers.
 
         Returns
         -------

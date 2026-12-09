@@ -121,6 +121,8 @@ class PID_RA(BaseUniquePID):
     """
 
     _name = "I_RA"
+    # Signed redundancies and atoms must not be filled using nonnegativity.
+    LATTICE_MONOTONICITY = False
 
     @staticmethod
     def _measure(d, sources, target, maxiter=None):
@@ -214,11 +216,15 @@ class PID_dep_b(BaseUniquePID):
 
     Notes
     -----
-    Experimental: this decomposition is known to be inconsistent; for instance, its unique
-    informations for two copies of a source are inconsistent with self-redundancy.
+    Experimental for three or more sources, where the unique informations may
+    not define a consistent decomposition. With two sources this is the same
+    signed decomposition as :class:`~dit.pid.PID_MES`: the atoms satisfy the
+    accounting identities, but synergy can be negative.
     """
 
     _name = "I_dep_b"
+    # The bivariate formula is MES, which can have negative synergy.
+    LATTICE_MONOTONICITY = False
 
     @staticmethod
     def _measure(d, sources, target, maxiter=None):

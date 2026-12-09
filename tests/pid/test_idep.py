@@ -2,11 +2,13 @@
 Tests for dit.pid.idep.
 """
 
+import numpy as np
 import pytest
 
 from dit.pid.distributions import bivariates, trivariates
 from dit.pid.measures.ibroja import PID_BROJA
 from dit.pid.measures.idep import PID_PR, PID_RA, PID_dep, PID_dep_a, PID_dep_b
+from dit.pid.measures.imes import PID_MES
 
 
 def test_pid_dep1():
@@ -70,14 +72,14 @@ def test_pid_ra1():
 
 
 def test_pid_ra2():
-    """ """
+    """Pairwise fits cannot determine the whole signed three-source lattice."""
     d = trivariates["cat"]
     pid = PID_RA(d, ((0,), (1,), (2,)), (3,))
-    for atom in pid._lattice:
-        if atom in (((0,),), ((1,),), ((2,),)):
-            assert pid[atom] == pytest.approx(1.0, abs=1e-4)
-        else:
-            assert pid[atom] == pytest.approx(0.0, abs=1e-4)
+    for source in range(3):
+        assert pid[((source,),)] == pytest.approx(1.0, abs=1e-4)
+    assert np.isnan(pid[((0,), (1,), (2,))])
+    assert not pid.complete
+    assert pid.consistent
 
 
 @pytest.mark.parametrize("name", ["reduced or", "and", "sum", "diff", "boom", "erase"])
@@ -91,13 +93,18 @@ def test_pid_dep_a_two_sources(name):
         assert pid_a[node] == pytest.approx(pid[node], abs=1e-6)
 
 
-def test_pid_dep_b_inconsistent():
-    """
-    The reduced decomposition I_dep_b is inconsistent, as documented.
-    """
-    pid = PID_dep_b(bivariates["simple"])
-    assert pid.get_red(((0,), (1,))) == pytest.approx(0.0817, abs=1e-4)
-    assert not pid.consistent
+def test_pid_dep_b_signed():
+    """The bivariate reduced dependency PID agrees with MES, including negative synergy."""
+    d = bivariates["simple"]
+    pid = PID_dep_b(d)
+    assert pid.consistent and pid.complete and not pid.nonnegative
+    assert pid[((0, 1),)] == pytest.approx(-0.229574, abs=1e-5)
+    assert pid == PID_MES(d)
+
+
+def test_pid_dep_b_multivariate_inconsistent():
+    """The bivariate accounting result does not extend to three sources."""
+    assert not PID_dep_b(trivariates["anddup"]).consistent
 
 
 @pytest.mark.parametrize("name, red", [("diff", 0.122556), ("and", 0.0), ("boom", 0.207519), ("erase", 0.130376)])

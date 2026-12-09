@@ -5,11 +5,9 @@ A property can be checked on a computed decomposition (does this PID, on this
 distribution, satisfy it?) or claimed for a measure. The checks cover every
 property catalogued by :cite:`liardi2026landscape` that can be tested on a single
 distribution, plus the source chain rule of :cite:`gutknecht2026partial`. The
-claims transcribe Table 5 of :cite:`liardi2026landscape`, with corrections, and
-the source chain rule results of :cite:`gutknecht2026partial`. They also record
-properties that the literature leaves open, determined here: each failure rests
-on a counterexample that `check_property` reproduces, and each success on the
-argument stated with it.
+claims combine the literature with checked finite formulas and documented
+counterexamples. Formula-level evidence is not a guarantee about a solver
+or an experimental extension to a larger lattice.
 """
 
 from collections import defaultdict
@@ -26,6 +24,7 @@ from ..multivariate import coinformation
 from ..params import ditParams
 from ..shannon import conditional_entropy
 from ..utils import build_table
+from . import _finite_pid
 from ._utils import _canonical, _conditionals, _from_table, _label, _node, _positions, _restricted, _support
 from .conditional import ConditionalPID, ContextualPID, _context_positions
 from .pid import BaseBivariatePID, BaseIncompletePID, BaseUniquePID
@@ -961,7 +960,9 @@ def check_properties(pid, props=None, atol=1e-5):
     dist_name = getattr(pid._dist, "name", "")
     title = f"Properties of {pid._name}" + (f" | {dist_name}" if dist_name else "")
     claims = claims_for(type(pid))
-    two_source = isinstance(pid, (BaseBivariatePID, BaseUniquePID)) or claims.get("LP1", Claim(False)).holds is None
+    two_source = isinstance(pid, (BaseBivariatePID, BaseUniquePID)) or any(
+        c.formal_scope == "bivariate" for c in claims.values()
+    )
     if len(pid._sources) > 2 and two_source:
         title += " (claims concern two sources)"
     return PropertyReport(title, checks, claims)
@@ -987,15 +988,23 @@ class Claim:
     caveat : str
         Qualifications of the claim, or its evidence.
     source : str
-        The bibliography key of the source, or '' for a property determined
-        here: a failure is then shown by the counterexample in the caveat, and
-        a success by the argument there.
+        Bibliography key for the supporting publication, if any.
+    formal_revision : str
+        Revision of the independent Lean scorecard for the exact finite formula,
+        or '' if this claim has no corresponding Lean verdict.
+    formal_scope : str
+        'list' for arbitrary nonempty source lists, 'bivariate' for the exact
+        two-source formula, 'coordinate' for the CI construction, or '' if not
+        from a scorecard. Individual properties
+        may narrow the scope further (e.g. Blackwell concerns two sources).
     """
 
     holds: bool | None
     mark: str = ""
     caveat: str = ""
     source: str = ""
+    formal_revision: str = ""
+    formal_scope: str = ""
 
     def __str__(self):
         return {True: "✓", False: "✗", None: "n.a."}[self.holds] + self.mark
@@ -1609,6 +1618,69 @@ def _same_measure_claims(claims, caveat):
     }
 
 
+def _include_formal_claims(claims):
+    """Reconcile exact formula evidence without rewriting the historical table."""
+    cards = {**_finite_pid.CARDS, **{a: _finite_pid.CARDS[b] for a, b in _finite_pid.ALIASES.items()}}
+    original = {
+        (measure, key): _table5_claim(entry, key)
+        for key, row in _TABLE5.items()
+        for measure, entry in zip(_TABLE5_MEASURES, row.split(), strict=True)
+        if measure is not None
+    }
+    for name, card in cards.items():
+        measure = f"PID_{name}"
+        table = claims[measure]
+        canonical = _finite_pid.ALIASES.get(name, name)
+        bivariate = name in _finite_pid.BIVARIATE
+        for key, verdict in zip(_finite_pid.KEYS, card, strict=True):
+            holds = {"T": True, "F": False, "-": None}[verdict]
+            if name == "CCS" and key == "LP1":
+                # dit computes higher-arity CCS; the independent proof does not cover it.
+                continue
+            prior = table.get(key)
+            published = original.get((measure, key)) or original.get((f"PID_{canonical}", key))
+            compatible = prior and prior.holds is holds and (prior.mark != "†" or bivariate)
+            if published and published.holds is not holds and (canonical, key) not in _finite_pid.SCOPE_DIFFERENCES:
+                mark = "!"
+            elif compatible and prior.mark in {"!", "‡"}:
+                mark = prior.mark
+            else:
+                mark = ""
+            notes = []
+            if bivariate:
+                notes.append("exact two-source formula; no claim about a larger lattice")
+            if canonical in {"GH", "IPID", "SKAR_owa_UI", "SKAR_owb_UI", "DeltaLambda"}:
+                notes.append("without user-imposed auxiliary bounds")
+            if name == "DeltaLambda":
+                notes.append("penalty weight 1")
+            if key == "CO" and holds:
+                notes.append("closed finite simplex, including its boundary")
+            if key == "DI":
+                notes.append("two-sided zero-sum directions at full finite sample support")
+            detail = _finite_pid.CAVEATS.get((canonical, key))
+            if detail:
+                notes.append(detail)
+            elif compatible and prior.caveat and prior.mark not in {"†", "§", "∥", "*"}:
+                notes.append(prior.caveat)
+            if name != canonical:
+                notes.append(f"same exact formula as PID_{canonical} in this scope")
+            table[key] = Claim(
+                holds,
+                mark,
+                "; ".join(notes),
+                prior.source if compatible else "",
+                _finite_pid.REVISION,
+                "bivariate" if bivariate else "list",
+            )
+    claims["PID_CI"]["SR"] = Claim(
+        True,
+        caveat="for a single nonempty collection of coordinates: the collection itself is an allowed block",
+        source=claims["PID_CI"]["SR"].source,
+        formal_revision=_finite_pid.REVISION,
+        formal_scope="coordinate",
+    )
+
+
 def _build_claims():
     claims = defaultdict(dict)
     for key, row in _TABLE5.items():
@@ -1635,6 +1707,7 @@ def _build_claims():
             table["LP"] = local
     for measure, claim in _source_chain_rule_claims().items():
         claims[measure]["SCR"] = claim
+    _include_formal_claims(claims)
     return {measure: {key: table[key] for key in PROPERTIES if key in table} for measure, table in claims.items()}
 
 
@@ -1643,9 +1716,10 @@ _CLAIMS = _build_claims()
 
 def claims_for(measure):
     """
-    The properties claimed for a measure: those shown in the literature, and those
-    determined here, which have no source and carry their evidence in the caveat.
-    The claims for a measure defined for two sources concern two sources.
+    Evidence for a measure from the literature, finite Lean scorecards, and
+    implementation checks. See each claim's caveat for its scope. For example,
+    proofs about two-source formulas do not cover larger lattices filled by
+    dit, and proofs about exact optimizations do not certify numerical solvers.
 
     Parameters
     ----------

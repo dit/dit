@@ -34,9 +34,11 @@ def test_mes_ignores_extra_variables():
     assert pid.get_red(((0,), (1,))) == pytest.approx(1.0, abs=1e-6)
 
 
-def test_mes_trivariate_consistent():
+def test_mes_trivariate_leaves_unknown_redundancy():
     pid = PID_MES(trivariates["redundant"])
-    assert pid.get_red(((0,), (1,), (2,))) == pytest.approx(1.0, abs=1e-4)
+    assert pid.get_red(((0,), (1,))) == pytest.approx(1.0, abs=1e-4)
+    assert np.isnan(pid.get_red(((0,), (1,), (2,))))
+    assert pid.consistent and not pid.complete
 
 
 def test_gh_redundancy_bounded_by_mi():
