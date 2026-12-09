@@ -46,6 +46,14 @@ def tsallis_entropy(dist, order, rvs=None):
 
     pmf = dist.pmf
 
-    S_q = entropy(dist) / np.log2(np.e) if order == 1 else 1 / (order - 1) * (1 - (pmf**order).sum())
+    if order == 1:
+        S_q = entropy(dist) / np.log2(np.e)
+    elif not dist.is_symbolic() and abs(order - 1) < 0.1:
+        # 1 - sum(p**q) = -sum(p * expm1((q - 1) * log(p))), since p sums to 1. This keeps the
+        # digits that the subtraction would lose near q = 1.
+        pmf = pmf[pmf > 0]
+        S_q = (pmf * np.expm1(float(order - 1) * np.log(pmf))).sum() / (1 - order)
+    else:
+        S_q = 1 / (order - 1) * (1 - (pmf**order).sum())
 
     return S_q

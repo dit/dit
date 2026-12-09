@@ -4,7 +4,12 @@ Tests for symbolic (sympy-backed) distributions and measures.
 
 import pytest
 
-from dit.divergences import cross_entropy, kullback_leibler_divergence
+from dit.divergences import (
+    cross_entropy,
+    hellinger_divergence,
+    kullback_leibler_divergence,
+    tsallis_divergence,
+)
 from dit.multivariate import (
     coinformation,
     dual_total_correlation,
@@ -172,6 +177,14 @@ def test_cross_entropy_symbolic():
     d2 = symbolic_distribution(["0", "1"], [q, 1 - q])
     xh = cross_entropy(d1, d2)
     assert equal(xh.subs(q, p), binary_entropy(p))
+
+
+@pytest.mark.parametrize("divergence", [hellinger_divergence, tsallis_divergence])
+def test_hellinger_tsallis_rational(divergence):
+    """Rational probabilities give an exact value."""
+    d1 = symbolic_distribution(["0", "1"], [sympy.Rational(3, 4), sympy.Rational(1, 4)])
+    d2 = symbolic_distribution(["0", "1"], [sympy.Rational(1, 2), sympy.Rational(1, 2)])
+    assert divergence(d1, d2, 2) == sympy.Rational(1, 4)
 
 
 # ── Common information ────────────────────────────────────────────────────

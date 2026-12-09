@@ -57,7 +57,14 @@ def renyi_entropy(dist, order, rvs=None):
         H_a = entropy(dist)
     elif order == np.inf:
         H_a = -np.log2(pmf.max())
+    elif abs(order - 1) < 0.1:
+        # sum(p**a) = 1 + sum(p * expm1((a - 1) * log(p))), since p sums to 1. Working with the
+        # second term keeps the digits that the log of the sum would lose near a = 1.
+        pmf = pmf[pmf > 0]
+        H_a = np.log1p((pmf * np.expm1(float(order - 1) * np.log(pmf))).sum()) / ((1 - order) * np.log(2))
     else:
-        H_a = 1 / (1 - order) * np.log2((pmf**order).sum())
+        # Factor out the largest p, since p**a underflows at large orders.
+        p_max = pmf.max()
+        H_a = (order * np.log2(p_max) + np.log2(((pmf / p_max) ** order).sum())) / (1 - order)
 
     return H_a

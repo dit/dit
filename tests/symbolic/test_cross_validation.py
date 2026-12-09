@@ -32,7 +32,7 @@ from dit.multivariate import (
     total_correlation,
     tse_complexity,
 )
-from dit.other import extropy
+from dit.other import extropy, tsallis_entropy
 from dit.pid import PID_MMI, PID_WB
 from dit.shannon import conditional_entropy, mutual_information
 from dit.symbolic import evaluate, symbolic_distribution, symbols
@@ -199,6 +199,11 @@ def test_entropy_correlated(point):
 @pytest.mark.parametrize("point", POINTS)
 def test_extropy_coin(point):
     _check(extropy, _coin, point)
+
+
+@pytest.mark.parametrize("point", POINTS)
+def test_tsallis_entropy_coin(point):
+    _check(lambda d: tsallis_entropy(d, 1.05), _coin, point)
 
 
 # ── mutual information / conditional entropy ───────────────────────────────

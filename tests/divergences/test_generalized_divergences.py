@@ -2,6 +2,7 @@
 Tests for dit.divergences.kullback_leibler_divergence.
 """
 
+from fractions import Fraction
 from functools import partial
 from itertools import combinations, product
 
@@ -211,6 +212,132 @@ def test_renyi_infinity_is_limit():
     assert renyi_divergence(joint1, joint2, np.inf, rvs=[0]) == pytest.approx(np.log2(6 / 5))
     with pytest.raises(ditException):
         renyi_divergence(d4, d1, np.inf)
+
+
+@pytest.mark.parametrize(
+    ("alpha", "value"),
+    [
+        (Fraction(1, 2), 0.4937442880632061),
+        (1 - 1e-12, 0.9159631358066431),
+        (1 - 1e-15, 0.9159631358073547),
+        (1 + 1e-15, 0.9159631358073562),
+        (1 + 1e-12, 0.9159631358080678),
+        (Fraction(21, 20), 0.9508606223591558),
+        (2, 1.3803600476460984),
+        (100, 1.8021572132411419),
+        (1100, 1.8068867026100792),
+    ],
+)
+def test_renyi_reference_values(alpha, value):
+    """
+    Test the Renyi divergence against 50-digit reference values, near order 1 and at large orders.
+    """
+    p = Distribution(["0", "1", "2"], [0.7, 0.2, 0.1])
+    q = Distribution(["0", "1", "2"], [0.2, 0.3, 0.5])
+    assert renyi_divergence(p, q, alpha) == pytest.approx(value, rel=1e-12)
+
+
+def test_renyi_large_order():
+    """
+    The Renyi divergence stays finite when the powers of p underflow and those of q overflow.
+    """
+    outcomes = [(i,) for i in range(100)]
+    weights = np.linspace(1, 3, 100)
+    p = Distribution(outcomes, [1 / 100] * 100)
+    q = Distribution(outcomes, weights / weights.sum())
+    assert renyi_divergence(p, q, 200) == pytest.approx(0.9667507311844686, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("alpha", "value"), [(1 + 1e-6, 720.450844313447), (1.05, 1018.9916727856574), (2, 1028.7685630694227)]
+)
+def test_renyi_tiny_probabilities(alpha, value):
+    """
+    The Renyi divergence stays finite for near-underflow probabilities, where p / q overflows.
+    """
+    p = Distribution(["0", "1", "2"], [0.7, 0.3, 1e-310])
+    q = Distribution(["0", "1", "2"], [1e-310, 0.4, 0.6])
+    assert renyi_divergence(p, q, alpha) == pytest.approx(value, rel=1e-12)
+
+
+@pytest.mark.parametrize(("alpha", "value"), [(0.95, 19), (1.05, np.inf), (1100, np.inf)])
+def test_renyi_missing_support(alpha, value):
+    """
+    If q lacks an outcome of p, the Renyi divergence is finite below order 1 and infinite above.
+    If p lacks an outcome of q it stays finite, and for disjoint supports it's always infinite.
+    """
+    p = Distribution(["0", "1"], [1 / 2, 1 / 2])
+    q = Distribution(["0", "1"], [1, 0])
+    assert renyi_divergence(p, q, alpha) == pytest.approx(value)
+    assert renyi_divergence(q, p, alpha) == pytest.approx(1)
+
+    # p sums to just under 1 in floats, which must not turn the infinity into a large finite value.
+    p = Distribution(["0", "1", "2", "3", "4", "5"], [1 / 6] * 6)
+    q = Distribution(["6"], [1])
+    assert renyi_divergence(p, q, alpha) == np.inf
+
+    # A rare outcome that q lacks counts too, though it leaves the sum close to 1.
+    p = Distribution(["0", "1"], [0.999, 0.001])
+    q = Distribution(["0", "1"], [1, 0])
+    assert renyi_divergence(p, q, alpha) == pytest.approx(value * np.log2(1 / 0.999), rel=1e-12)
+
+
+@pytest.mark.parametrize("alpha", [0.91, 0.95])
+def test_renyi_barely_overlapping(alpha):
+    """
+    The Renyi divergence keeps its digits when the sum is far below 1 although alpha is close to 1.
+    """
+    p = Distribution(["0", "1"], [1, 1e-200])
+    q = Distribution(["0", "1"], [1e-200, 1])
+    assert renyi_divergence(p, q, alpha) == pytest.approx(200 * np.log2(10), rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("alpha", "value"),
+    [
+        (Fraction(1, 2), 0.31455697858861814),
+        (1 - 1e-12, 0.6348972650810194),
+        (1 - 1e-15, 0.634897265081714),
+        (1 + 1e-15, 0.6348972650817154),
+        (1 + 1e-12, 0.63489726508241),
+        (Fraction(21, 20), 0.6700665127564694),
+        (2, 1.6033333333333333),
+        (100, 5.1546506410074454e51),
+        (1100, np.inf),
+    ],
+)
+@pytest.mark.parametrize("divergence", [hellinger_divergence, tsallis_divergence])
+def test_hellinger_tsallis_reference_values(divergence, alpha, value):
+    """
+    Test the Hellinger and Tsallis divergences against 50-digit reference values, near order 1 and at
+    large orders. At order 1100 the value itself is beyond the float range.
+    """
+    p = Distribution(["0", "1", "2"], [0.7, 0.2, 0.1])
+    q = Distribution(["0", "1", "2"], [0.2, 0.3, 0.5])
+    assert divergence(p, q, alpha) == pytest.approx(value, rel=1e-12)
+
+
+@pytest.mark.parametrize("divergence", [hellinger_divergence, tsallis_divergence])
+def test_hellinger_tsallis_large_order(divergence):
+    """
+    The Hellinger and Tsallis divergences stay finite when the powers of p underflow and those of q overflow.
+    """
+    outcomes = [(i,) for i in range(100)]
+    weights = np.linspace(1, 3, 100)
+    p = Distribution(outcomes, [1 / 100] * 100)
+    q = Distribution(outcomes, weights / weights.sum())
+    assert divergence(p, q, 200) == pytest.approx(4.114524365608697e55, rel=1e-12)
+
+
+@pytest.mark.parametrize(("alpha", "value"), [(0.95, 20 * (1 - 0.5**0.95)), (1.05, np.inf), (1100, np.inf)])
+@pytest.mark.parametrize("divergence", [hellinger_divergence, tsallis_divergence])
+def test_hellinger_tsallis_missing_support(divergence, alpha, value):
+    """
+    If q lacks an outcome of p, the Hellinger and Tsallis divergences are finite below order 1 and infinite above.
+    """
+    p = Distribution(["0", "1"], [1 / 2, 1 / 2])
+    q = Distribution(["0", "1"], [1, 0])
+    assert divergence(p, q, alpha) == pytest.approx(value)
 
 
 @pytest.mark.parametrize("alpha", [0, 1, 2, 0.5, np.inf])
