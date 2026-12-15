@@ -7,6 +7,7 @@ from .binning import binned, ordinal_patterns, relative_rank
 from .counts import distribution_from_data, get_counts
 from .estimators import (
     ENTROPY_ESTIMATORS,
+    RENYI_ENTROPY_ESTIMATORS,
     block_entropy,
     conditional_entropy_rate,
     conditional_mutual_information,
@@ -20,6 +21,7 @@ from .estimators import (
     lz_entropy_rate,
     multiscale_permutation_entropy,
     permutation_entropy,
+    renyi_entropy_from_counts,
     weighted_permutation_entropy,
 )
 from .gaussian_copula import copula_normalize, gaussian_copula_mutual_information

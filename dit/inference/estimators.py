@@ -2,9 +2,13 @@
 Various methods for estimating information quantities from samples.
 """
 
+from math import comb, log, log1p
+from numbers import Real
+
 import numpy as np
 from scipy.special import digamma, gammaln, polygamma
 
+from ..other.renyi_entropy import _renyi_entropy_pmf
 from ..utils.deprecation import renamed_kwarg
 from ._advanced_estimators import _bub, _panzeri_treves, _pym, _quadratic_extrapolation, _unseen, _wu_yang
 from ._symbols import check_sampling, standardize_trials, word_counts
@@ -12,6 +16,7 @@ from .counts import get_counts
 
 __all__ = (
     "ENTROPY_ESTIMATORS",
+    "RENYI_ENTROPY_ESTIMATORS",
     "block_entropy",
     "conditional_entropy_rate",
     "entropy_0",
@@ -25,6 +30,7 @@ __all__ = (
     "lz_entropy_rate",
     "multiscale_permutation_entropy",
     "permutation_entropy",
+    "renyi_entropy_from_counts",
     "weighted_permutation_entropy",
 )
 
@@ -507,6 +513,122 @@ def _entropy(counts, estimator, alphabet_size=None):
     if N == 0:
         return 0.0
     return float(fn(counts, N, alphabet_size) / np.log(2))
+
+
+def _renyi_plugin(counts, N, order):
+    counts = counts.astype(float, copy=False)
+    if order == 1:
+        return _plugin(counts, float(N))
+    return _renyi_entropy_pmf(counts / float(N), order)
+
+
+def _renyi_jackknife(counts, N, order):
+    if order == np.inf:
+        raise ValueError("`jackknife` requires a finite order.")
+
+    def plugin(reduced, total, _K):
+        return _renyi_plugin(reduced, total, order)
+
+    return _jackknife(plugin)(counts.astype(float, copy=False), float(N))
+
+
+def _renyi_power_sum(counts, N, order):
+    if order < 2 or order == np.inf or order != int(order):
+        raise ValueError("`power_sum` requires an integer order of at least 2.")
+    order = int(order)
+    if int(counts.max()) < order:
+        raise ValueError("`power_sum` requires an outcome observed at least `order` times.")
+    if len(counts) == 1:
+        return 0.0
+
+    # Count matching subsets exactly. The logarithm of the ratio stays finite
+    # even when the ratio underflows; near one, use its deficit to avoid cancellation.
+    matching = sum(comb(int(n), order) for n in counts)
+    total = comb(N, order)
+    log_p = log1p((matching - total) / total) if 2 * matching > total else log(matching) - log(total)
+    return -log_p / (order - 1)
+
+
+RENYI_ENTROPY_ESTIMATORS = {
+    "plugin": _renyi_plugin,
+    "power_sum": _renyi_power_sum,
+    "jackknife": _renyi_jackknife,
+}
+
+
+def renyi_entropy_from_counts(counts, order, estimator="plugin"):
+    """
+    Estimate the Rényi entropy of a discrete sample, in bits.
+
+    Parameters
+    ----------
+    counts : array_like
+        One-dimensional vector of non-negative integer-valued outcome counts.
+        Zeros are ignored; at least one observation is required.
+    order : float
+        A non-negative order. Order 0 estimates the log of the support size,
+        order 1 gives the Shannon estimator, and infinity gives the min-entropy
+        estimate. Only ``'plugin'`` supports order infinity.
+    estimator : str
+        One of:
+
+        * ``'plugin'`` — the Rényi entropy of the empirical distribution.
+        * ``'power_sum'`` — for integer orders of at least 2, apply the Rényi
+          formula to the fraction of subsets of that size whose observations
+          all match (the fixed-sample analogue of :cite:`Acharya2017`).
+        * ``'jackknife'`` — the delete-one jackknife of the plug-in estimate.
+
+    Returns
+    -------
+    h : float
+        The estimated Rényi entropy in bits.
+
+    Raises
+    ------
+    ValueError
+        If `counts`, `order`, or `estimator` is invalid, or if no outcome
+        occurs at least `order` times for ``'power_sum'``.
+
+    Warns
+    -----
+    UndersamplingWarning
+        If more than a fifth as many outcomes were observed as samples.
+
+    Notes
+    -----
+    The ``'power_sum'`` fraction is unbiased for the power sum under IID
+    sampling, but its negative logarithm is not. If the fraction is always
+    positive, convexity makes the entropy estimate upward biased on average.
+    A zero fraction would give infinite entropy; this function raises instead.
+    Discarding those samples selects for more repeats, biases the estimated
+    power sum upward, and can make the remaining entropy estimates too low.
+    At infinite order, the plug-in min-entropy can be biased downward,
+    especially when the most probable outcomes are tied.
+    """
+    try:
+        fn = RENYI_ENTROPY_ESTIMATORS[estimator]
+    except (KeyError, TypeError):
+        raise ValueError(f"Unknown estimator {estimator!r}; choose from {sorted(RENYI_ENTROPY_ESTIMATORS)}.") from None
+    if not isinstance(order, Real) or not order >= 0:
+        raise ValueError("`order` must be a non-negative real number.")
+
+    counts = np.asarray(counts)
+    if (
+        counts.ndim != 1
+        or counts.dtype.kind not in "iuf"
+        or not np.all(np.isfinite(counts))
+        or np.any(counts < 0)
+        or (counts.dtype.kind == "f" and np.any(counts != np.floor(counts)))
+    ):
+        raise ValueError("`counts` must be a vector of non-negative integer-valued counts.")
+    counts = counts[counts > 0]
+    if not counts.size:
+        raise ValueError("`counts` must contain at least one observation.")
+
+    N = sum(map(int, counts))
+    h = fn(counts, N, order)
+    check_sampling(len(counts), N)
+    return float(h / np.log(2))
 
 
 def jackknife_entropy(counts, estimator="plugin", alphabet_size=None):

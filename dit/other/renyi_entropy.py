@@ -49,22 +49,28 @@ def renyi_entropy(dist, order, rvs=None):
         rvs = list(flatten(normalize_rvs(dist, rvs, None)[0]))
         dist = dist.marginal(rvs)
 
-    pmf = dist.pmf
+    if order == 1:
+        return entropy(dist)
+    return _renyi_entropy_pmf(dist.pmf, order) / np.log(2)
 
+
+def _renyi_entropy_pmf(pmf, order):
+    """
+    Rényi entropy in nats for a normalized numeric pmf, at an order other than 1.
+    """
     if order == 0:
-        H_a = np.log2(np.count_nonzero(pmf))
-    elif order == 1:
-        H_a = entropy(dist)
-    elif order == np.inf:
-        H_a = -np.log2(pmf.max())
-    elif abs(order - 1) < 0.1:
-        # sum(p**a) = 1 + sum(p * expm1((a - 1) * log(p))), since p sums to 1. Working with the
-        # second term keeps the digits that the log of the sum would lose near a = 1.
-        pmf = pmf[pmf > 0]
-        H_a = np.log1p((pmf * np.expm1(float(order - 1) * np.log(pmf))).sum()) / ((1 - order) * np.log(2))
-    else:
-        # Factor out the largest p, since p**a underflows at large orders.
-        p_max = pmf.max()
-        H_a = (order * np.log2(p_max) + np.log2(((pmf / p_max) ** order).sum())) / (1 - order)
+        return np.log(np.count_nonzero(pmf))
+    if order == np.inf:
+        return -np.log(pmf.max())
 
-    return H_a
+    delta = float(order - 1)
+    if abs(delta) < 0.1:
+        # sum(p**a) = 1 + sum(p * expm1((a - 1) * log(p))), since p sums to 1.
+        pmf = pmf[pmf > 0]
+        return -np.log1p(np.sum(pmf * np.expm1(delta * np.log(pmf)))) / delta
+
+    # Factor out the largest p to avoid underflow. Divide order by delta before
+    # multiplying by log(p_max), so very large orders cannot overflow the product.
+    p_max = pmf.max()
+    order = float(order)
+    return -(order / delta) * np.log(p_max) - np.log(np.sum((pmf / p_max) ** order)) / delta

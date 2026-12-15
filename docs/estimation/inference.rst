@@ -164,6 +164,48 @@ Two further entropy-rate estimates check it:
   chain from their Dirichlet posterior and reports the entropy rate of each draw
   :cite:`Strelioff2007`, giving credible intervals.
 
+Discrete Rényi entropy
+----------------------
+
+:func:`renyi_entropy_from_counts` estimates the Rényi entropy of a discrete
+sample, in bits. It has its own registry, ``dit.inference.RENYI_ENTROPY_ESTIMATORS``:
+
+* ``'plugin'`` (default) uses the empirical probabilities :math:`n_i/N`. It
+  supports all non-negative orders, including order 0 (the log of the observed
+  support size), order 1 (Shannon entropy), and order :math:`\infty`
+  (min-entropy). The plug-in min-entropy can be biased low, especially for
+  sparse samples or when the most probable outcomes are tied. The bias need
+  not be negative for skewed distributions.
+* ``'jackknife'`` is the delete-one jackknife of the plug-in, as for Shannon
+  entropy. It is not offered at order :math:`\infty`: the maximum is not
+  differentiable at ties, where the jackknife bias correction is unreliable.
+* ``'power_sum'`` uses the falling-factorial estimator of :cite:`Acharya2017`,
+  normalized for a fixed sample of size :math:`N`. For integer orders
+  :math:`2 \leq \alpha \leq N`, it returns :math:`-\log_2(\widehat P)/(\alpha-1)` with
+
+  .. math::
+
+     \widehat P = \frac{\sum_i {n_i \choose \alpha}}{{N \choose \alpha}}.
+
+  Under IID sampling, :math:`\widehat P` is an unbiased estimate of
+  :math:`\sum_i p_i^\alpha`, but its negative logarithm is not. If
+  :math:`\widehat P` is always positive, convexity makes the entropy estimate
+  biased upward on average. If no outcome occurs at least :math:`\alpha`
+  times, :math:`\widehat P=0` (for collision entropy, this means no repeats).
+  The function raises ``ValueError`` in this case and when :math:`N < \alpha`.
+  Do not silently discard samples with no matching subsets: this selects for
+  more repeats and can bias the remaining entropy estimates downward.
+
+Neither correction is uniformly better than the plug-in. In particular, lower
+bias need not mean lower mean squared error. For example, to estimate collision
+entropy (order 2) from observed counts:
+
+.. ipython::
+
+   In [10]: from dit.inference import renyi_entropy_from_counts
+
+   In [11]: renyi_entropy_from_counts([12, 6, 6], 2, estimator='power_sum')
+
 Ordinal patterns
 ================
 
@@ -356,6 +398,9 @@ API
    :no-index:
 
 .. autofunction:: entropy_from_counts
+   :no-index:
+
+.. autofunction:: renyi_entropy_from_counts
    :no-index:
 
 .. autofunction:: get_counts
