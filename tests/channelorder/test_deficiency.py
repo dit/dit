@@ -56,6 +56,17 @@ def constant(n_in, n_out):
 
 
 class TestLeCamDeficiency:
+    def test_pairwise_equivalence_does_not_imply_global_equivalence(self):
+        """Bertschinger and Rauh, Example 18 (arXiv:1401.3146), up to output order."""
+        reveal = np.array([[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1]]) / 2
+        exclude = np.array([[0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
+        for pair in ([0, 1], [0, 2], [1, 2]):
+            assert le_cam_deficiency(reveal[pair], exclude[pair]) == pytest.approx(0, abs=1e-7)
+            assert le_cam_deficiency(exclude[pair], reveal[pair]) == pytest.approx(0, abs=1e-7)
+        assert le_cam_deficiency(reveal, exclude) == pytest.approx(1 / 6, abs=1e-7)
+        assert le_cam_deficiency(exclude, reveal) == pytest.approx(1 / 4, abs=1e-7)
+        assert le_cam_distance(reveal, exclude) == pytest.approx(1 / 4, abs=1e-7)
+
     def test_zero_when_degraded(self):
         # Identity >= BSC, so delta(identity, bsc) = 0
         d = le_cam_deficiency(identity(2), bsc(0.3))
