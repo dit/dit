@@ -125,6 +125,30 @@ The identity axiom :cite:`harder2013bivariate` states that if the output is iden
 
    \Icap{X_0, X_1 : \left(X_0, X_1\right)} = \I{X_0 : X_1}
 
+Identity separates sameness of amount from sameness of information by fixing the redundancy about a copy to one value. The next two properties keep that separation without fixing the value. No published source proposes either; ``dit`` includes them so they can be checked and compared.
+
+Monotone Identity
+^^^^^^^^^^^^^^^^^
+
+Passing each source through its own channel, independently of the other, does not increase their redundancy about their copy. That is, if :math:`X_0' - X_0 - (X_1, X_1')` and :math:`X_1' - X_1 - (X_0, X_0')` are Markov chains, then
+
+.. math::
+
+   \Icap{X_0', X_1' : \left(X_0', X_1'\right)} \leq \Icap{X_0, X_1 : \left(X_0, X_1\right)}
+
+Identity implies it, since such processing cannot increase :math:`\I{X_0 : X_1}`. Independent sources are a processing of two constants, so with subset equality, self-redundancy and global positivity it implies that independent sources share nothing about their copy.
+
+Disjunction Bound
+^^^^^^^^^^^^^^^^^
+
+The redundancy of two sources about their copy is at most the expected surprisal of the event that either source takes its observed value:
+
+.. math::
+
+   \Icap{X_0, X_1 : \left(X_0, X_1\right)} \leq \sum_{x_0, x_1} p(x_0, x_1) \log_2 \frac{1}{p(x_0 \cup x_1)}
+
+Since :math:`p(x_0, x_1) \, p(x_0 \cup x_1) \leq p(x_0) \, p(x_1)`, the bound is at least :math:`\I{X_0 : X_1}`, so identity implies it. The right side is the value of :math:`\Isx{\bullet}` on a copy, where :math:`p(x_0 \cup x_1 | y) = 1`. Independent fair bits give :math:`\log_2 \frac{4}{3} \approx 0.415` bit, which rules out the full bit that :math:`\Imin{\bullet}` assigns them.
+
 Target (output) Monotonicity
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -1705,6 +1729,12 @@ Properties are named by the keys of :cite:`liardi2026landscape`, or by name (e.g
    * - IID, ID
      - (independent) identity
      - The redundancy of two sources about a target copying them, on fixed copy distributions; a property of the measure, not of this distribution.
+   * - MID
+     - monotone identity
+     - Copy redundancy does not increase when each source passes through its own channel, on fixed pairs of copy distributions; a property of the measure.
+   * - DB
+     - disjunction bound
+     - Copy redundancy is at most the expected surprisal of :math:`X_0 = x_0` or :math:`X_1 = x_1`, on fixed copy distributions; a property of the measure.
    * - TM
      - target monotonicity
      - Recompute with each target variable dropped.

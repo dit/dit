@@ -193,6 +193,21 @@ Coordinate, directed and bounded constructions
   when the bounds do not identify it. The finite Lean interval result does not
   identify the operational rate or certify numerical tightness of the bounds.
 
+Weakenings of identity
+^^^^^^^^^^^^^^^^^^^^^^
+
+Monotone identity (MID) and the disjunction bound (DB) have their own Lean cards
+(revision ``597a2bd``, ``validation/copy-axioms.md``), kept apart from the published
+properties. Identity implies both, so every measure with an identity proof satisfies
+both. A positive redundancy for independent sources refutes MID for WB, MMI, PM, SX,
+RDR, IG and DeltaLambda. Independent fair bits refute DB for WB, MMI, PM and RDR. SX
+attains the bound on every copy, and the cards also prove DB for GK, GH and CCS.
+``dit`` determines the rest without a published source or a Lean proof. For a copy
+target, GK, GH, Prec, Deg, LN and MC give the Gács–Körner common information of the
+sources, which satisfies both. On a copy, CCS is an f-divergence between the joint
+distribution of the sources and the product of their marginals, so it satisfies MID.
+RR fails both, and IG and DeltaLambda fail DB.
+
 To trace the Lean proofs and independent ``dit`` fixtures at the recorded revision,
 start with ``validation/roadmap.md`` in the formalization. Its bundled
 ``validation/Check*.lean`` files audit the scorecards and the theorems they use.

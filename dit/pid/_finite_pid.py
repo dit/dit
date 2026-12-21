@@ -1,8 +1,9 @@
 """Verdicts of the exact finite PID formalization, not of numerical solvers.
 
-Snapshot: pid-lean 36fb894. The names below map to dit implementations of
-these formulas. In the registry we attach the scope before presenting the
-verdict as evidence about a measure. No Lean installation is needed at runtime.
+Snapshot: pid-lean 36fb894, and 597a2bd for the copy cards. The names below map
+to dit implementations of these formulas. In the registry we attach the scope
+before presenting the verdict as evidence about a measure. No Lean installation
+is needed at runtime.
 """
 
 REVISION = "36fb894ff11dd9f72b255a40b4b6fffa598cae49"
@@ -134,4 +135,57 @@ CAVEATS = {
     ("SKAR_owa_UI", "AD"): "crossed independent erasures give 3/4 bit rather than the sum of 1/2 bit",
     ("RA", "S1"): "permuting the variables preserves the pairwise fit up to permutation and its co-information",
     ("RA", "SCR"): "with common context on both sources, max-entropy reference laws restrict and glue by slice",
+}
+
+# Monotone identity (MID) and the disjunction bound (DB), two weakenings of identity
+# without a published source. A question mark is pending: neither proved nor refuted.
+COPY_REVISION = "597a2bd3c3658538f86abfcddc987c1acfbcc911"
+COPY_KEYS = ("MID", "DB")
+COPY_CARDS = {
+    "WB": "FF",
+    "MMI": "FF",
+    "GK": "?T",
+    "PM": "FF",
+    "SX": "FT",
+    "Prec": "??",
+    "LN": "??",
+    "MC": "??",
+    "GH": "?T",
+    "CT": "TT",
+    "RDR": "FF",
+    "RAV": "TT",
+    "BROJA": "TT",
+    "dep": "TT",
+    "RA": "TT",
+    "PR": "TT",
+    "MES": "TT",
+    "CCS": "?T",
+    "HiFi": "TT",
+    "Delta": "TT",
+    "Proj": "TT",
+    "DeltaLambda": "F?",
+    "RR": "??",
+    "IG": "F?",
+    "IPID": "TT",
+    "SKAR_owa_UI": "TT",
+    "SKAR_owb_UI": "TT",
+}
+
+COPY_CAVEATS = {
+    ("WB", "MID"): "two constants share nothing about their copy, but independent fair bits share 1 bit",
+    ("MMI", "MID"): "two constants share nothing about their copy, but independent fair bits share 1 bit",
+    ("PM", "MID"): "two constants share nothing about their copy, but independent fair bits share 1 bit",
+    ("RDR", "MID"): "two constants share nothing about their copy, but independent fair bits share 1 bit",
+    ("SX", "MID"): "two constants share nothing about their copy, but independent fair bits share log2(4/3) bit",
+    ("DeltaLambda", "MID"): "two constants share nothing about their copy, but independent fair bits share 0.402 bit",
+    ("IG", "MID"): "two constants share nothing about their copy, but independent bits with bias 1/4 share at least"
+    " 81/25088 nat",
+    ("WB", "DB"): "independent fair bits share 1 bit about their copy, more than the bound log2(4/3)",
+    ("MMI", "DB"): "independent fair bits share 1 bit about their copy, more than the bound log2(4/3)",
+    ("PM", "DB"): "independent fair bits share 1 bit about their copy, more than the bound log2(4/3)",
+    ("RDR", "DB"): "independent fair bits share 1 bit about their copy, more than the bound log2(4/3)",
+    ("SX", "DB"): "on a copy the redundancy is the bound itself",
+    ("GK", "DB"): "the Gács-Körner meet W of the sources has I(W : T) <= H(W) <= I(X0 : X1)",
+    ("GH", "DB"): "an auxiliary Q with T - X0 - Q and T - X1 - Q has I(Q : T) <= I(Q : X0) <= I(X0 : X1)",
+    ("CCS", "DB"): "the sign gate passes either i(x0 : x1) <= -log P(X0 = x0 or X1 = x1), or 0",
 }

@@ -4,10 +4,11 @@ Properties of partial information decompositions.
 A property can be checked on a computed decomposition (does this PID, on this
 distribution, satisfy it?) or claimed for a measure. The checks cover every
 property catalogued by :cite:`liardi2026landscape` that can be tested on a single
-distribution, plus the source chain rule of :cite:`gutknecht2026partial`. The
-claims combine the literature with checked finite formulas and documented
-counterexamples. Formula-level evidence is not a guarantee about a solver
-or an experimental extension to a larger lattice.
+distribution, plus the source chain rule of :cite:`gutknecht2026partial` and two
+weakenings of identity that have no published source, monotone identity and the
+disjunction bound. The claims combine the literature with checked finite formulas
+and documented counterexamples. Formula-level evidence is not a guarantee about a
+solver or an experimental extension to a larger lattice.
 """
 
 from collections import defaultdict
@@ -706,6 +707,70 @@ def _check_identity(pid, atol, key="ID"):
     return tally.result(key, "measure-level: on copy distributions")
 
 
+_CONSTANTS = ("two constants", {("0", "0"): 1.0})
+_BIASED_BITS = (
+    "independent bits with bias 0.1",
+    {(a, b): (0.9 if a == "0" else 0.1) * (0.9 if b == "0" else 0.1) for a in "01" for b in "01"},
+)
+# Pairs of copy distributions, the second a local processing of the first: each source passes
+# through its own channel, independently of the other. Independent sources are a local
+# processing of constants.
+_LOCAL_PROCESSINGS = (
+    (_CONSTANTS, _INDEPENDENT_COPIES[0]),
+    (_CONSTANTS, _BIASED_BITS),
+    (
+        ("bits with X0 = 0 whenever X1 = 0", {("0", "0"): 0.15, ("0", "1"): 0.05, ("1", "1"): 0.8}),
+        (
+            "the same bits, with X1 erased with probability 0.05",
+            {("0", "0"): 0.1425, ("0", "1"): 0.0475, ("1", "1"): 0.76, ("0", "e"): 0.01, ("1", "e"): 0.04},
+        ),
+    ),
+)
+_DISJUNCTION_COPIES = (
+    _INDEPENDENT_COPIES[0],
+    _BIASED_BITS,
+    *_CORRELATED_COPIES,
+    (
+        "a fair bit and its erasure with probability 0.3",
+        {("0", "0"): 0.35, ("0", "e"): 0.15, ("1", "1"): 0.35, ("1", "e"): 0.15},
+    ),
+)
+
+
+def _disjunction_information(joint):
+    """
+    E[-log2 P(X0 = x0 or X1 = x1)] for two sources with the given joint distribution.
+    """
+    first, second = defaultdict(float), defaultdict(float)
+    for (a, b), p in joint.items():
+        first[a] += p
+        second[b] += p
+    return sum(p * -np.log2(first[a] + second[b] - p) for (a, b), p in joint.items())
+
+
+def _copy_redundancy(pid, joint):
+    """
+    The redundancy of two sources, with the given joint distribution, about a target that copies them.
+    """
+    return _redundancy(pid, _copy(joint), ((0,), (1,)), (2, 3))
+
+
+def _check_monotone_identity(pid, atol):
+    tally = _Tally(atol)
+    for (name, joint), (processed_name, processed) in _LOCAL_PROCESSINGS:
+        where = f"I_cap({{0}}{{1}} : {{2:3}}) of {processed_name} <= that of {name}"
+        tally.at_most(where, _copy_redundancy(pid, processed), _copy_redundancy(pid, joint))
+    return tally.result("MID", "measure-level: on copy distributions, each source processed by its own channel")
+
+
+def _check_disjunction_bound(pid, atol):
+    tally = _Tally(atol)
+    for name, joint in _DISJUNCTION_COPIES:
+        where = f"{name}: I_cap({{0}}{{1}} : {{2:3}}) <= E[-log P(X0 = x0 or X1 = x1)]"
+        tally.at_most(where, _copy_redundancy(pid, joint), pid._scaled(_disjunction_information(joint)))
+    return tally.result("DB", "measure-level: on copy distributions")
+
+
 # ---------------------------------------------------------------------------
 # The properties
 # ---------------------------------------------------------------------------
@@ -719,7 +784,8 @@ class Property:
     Attributes
     ----------
     key : str
-        The abbreviation of :cite:`liardi2026landscape` (SCR for the source chain rule).
+        The abbreviation of :cite:`liardi2026landscape` (SCR for the source chain rule,
+        MID and DB for the weakenings of identity, which have no published source).
     name : str
         The name of the property.
     description : str
@@ -791,6 +857,18 @@ PROPERTIES = {
             "identity",
             "Two sources share exactly their mutual information about a target that copies them.",
             partial(_check_identity, key="ID"),
+        ),
+        Property(
+            "MID",
+            "monotone identity",
+            "Passing each source through its own channel does not increase their redundancy about their copy.",
+            _check_monotone_identity,
+        ),
+        Property(
+            "DB",
+            "disjunction bound",
+            "The redundancy of two sources about their copy is at most E[-log P(X0 = x0 or X1 = x1)].",
+            _check_disjunction_bound,
         ),
         Property(
             "TM",
@@ -1266,6 +1344,10 @@ def _pairwise_reference_claims():
 _SINGLE_SOURCE = "by construction: the redundancy of a single source is its mutual information with the target"
 _LABELS = "by definition: it depends on the probabilities, not on the labels of the outcomes"
 _TWO_SOURCES = "defined only for two sources"
+_BY_IDENTITY = {
+    "MID": "by the identity property, as independent channels on the sources cannot increase I(X0 : X1)",
+    "DB": "by the identity property, as I(X0 : X1) <= E[-log P(X0 = x0 or X1 = x1)]",
+}
 # bits equal with probability 0.8, and a target pairing their disjunction and their parity
 _OR_XOR = "for bits equal with probability 0.8 and T = (X0 or X1, X0 xor X1)"
 # independent fair bits, and a target pairing their conjunction and their parity
@@ -1340,6 +1422,8 @@ def _determined_claims():
             "if T = (X0, X1), the target knows Xi, so even without communication Xi gives a key of rate"
             " H(Xi | Xj), the upper bound I(Xi : T | Xj); the redundancy is H(Xi) - H(Xi | Xj) = I(X0 : X1)"
         ),
+        "MID": _holds(_BY_IDENTITY["MID"]),
+        "DB": _holds(_BY_IDENTITY["DB"]),
         "EI": labels,
     }
     claims = {
@@ -1463,6 +1547,7 @@ def _determined_claims():
                 " 1 bit, so the redundancy is 0.402 rather than 0"
             ),
             "ID": _fails("it fails on independent sources (see IID)"),
+            "DB": _fails("independent bits with bias 0.1 share 0.216 bit about their copy, more than the bound 0.060"),
             "TC": _fails("for independent fair bits copied into the target, I_δλ = 0.402, but the chain rule gives 0"),
             "EI": labels,
         },
@@ -1523,6 +1608,8 @@ def _determined_claims():
                 "if T = (X0, X1), the channels p(x_i | t) are deterministic, so q = p, the union information is"
                 " H(X0 X1), and the redundancy is I(X0 : X1)"
             ),
+            "MID": _holds(_BY_IDENTITY["MID"]),
+            "DB": _holds(_BY_IDENTITY["DB"]),
             "TM": _fails(_COPY_OR.format("0.082")),
             "TC": _fails(f"{_AND_XOR}, I_cap = 0.189, but the chain rule gives 0.115"),
             "SE": _holds(
@@ -1591,6 +1678,48 @@ def _determined_claims():
         " probability 0.8, not I(X0 : X1) = 0.278",
         "gomes2023orders",
     )
+    # on a copy, I_rr = I(2 - I / min_i H(Xi)) with I = I(X0 : X1)
+    claims.setdefault("PID_RR", {}).update(
+        {
+            "MID": _fails(
+                "bits with p(00) = 0.15, p(01) = 0.05 and p(11) = 0.8 share 0.567 bit about their copy, but 0.600"
+                " bit once X1 is erased with probability 0.05"
+            ),
+            "DB": _fails(
+                "a fair bit and its erasure with probability 0.3 share 0.910 bit about their copy, more than the"
+                " bound 0.886"
+            ),
+        }
+    )
+    claims.setdefault("PID_IG", {})["DB"] = _fails(
+        "independent bits with bias 0.1 share 0.118 bit about their copy, more than the bound 0.060"
+    )
+    claims.setdefault("PID_CCS", {})["MID"] = _holds(
+        "on a copy the sign gate keeps exactly the positive pointwise mutual informations, so the redundancy is"
+        " the f-divergence of p(x0 x1) from p(x0) p(x1) with f(t) = t max(0, log t), which is convex with"
+        " f(1) = 0; independent channels on the sources map both distributions alike, so it cannot increase"
+    )
+    copy = "for T = (X0, X1) it is the Gács-Körner common information H(W), W the common part of the sources"
+    admissible = (
+        ", as an admissible Q has p(q | x0 x1) depending on x0 alone and on x1 alone on the support, so on W alone"
+    )
+    processed = (
+        "; after independent channels on the sources, a common function of the outputs is independent of itself"
+        " given either original source, so it is a common function of the originals and H(W) cannot increase"
+    )
+    for name, why, source in (
+        ("PID_GK", ", as W is a function of T", ""),
+        ("PID_GH", admissible, ""),
+        ("PID_Prec", admissible, ""),
+        ("PID_LN", " (Theorem 3)", "gomes2023orders"),
+        ("PID_MC", admissible, ""),
+    ):
+        claims.setdefault(name, {}).update(
+            {
+                "MID": _holds(f"{copy}{why}{processed}", source),
+                "DB": _holds(f"{copy}{why}; H(W) <= I(X0 : X1)", source),
+            }
+        )
     return claims
 
 
@@ -1672,6 +1801,35 @@ def _include_formal_claims(claims):
                 prior.source if compatible else "",
                 _finite_pid.REVISION,
                 "bivariate" if bivariate else "list",
+            )
+    copy_cards = {**_finite_pid.COPY_CARDS, **{a: _finite_pid.COPY_CARDS[b] for a, b in _finite_pid.ALIASES.items()}}
+    for name, card in copy_cards.items():
+        measure = f"PID_{name}"
+        canonical = _finite_pid.ALIASES.get(name, name)
+        bivariate = name in _finite_pid.BIVARIATE
+        same = f"same exact formula as PID_{canonical} in this scope" if name != canonical else ""
+        for key, verdict in zip(_finite_pid.COPY_KEYS, card, strict=True):
+            if verdict == "?":
+                prior = claims[f"PID_{canonical}"].get(key)
+                if same and prior is not None:
+                    caveat = "; ".join(c for c in (prior.caveat, same) if c)
+                    claims[measure][key] = Claim(prior.holds, prior.mark, caveat, prior.source)
+                continue
+            notes = []
+            if bivariate:
+                notes.append("exact two-source formula; no claim about a larger lattice")
+            if canonical in {"GH", "IPID", "SKAR_owa_UI", "SKAR_owb_UI", "DeltaLambda"}:
+                notes.append("without user-imposed auxiliary bounds")
+            if name == "DeltaLambda":
+                notes.append("penalty weight 1")
+            identity = _finite_pid.CARDS[canonical][_finite_pid.KEYS.index("ID")] == "T"
+            notes.append(_finite_pid.COPY_CAVEATS.get((canonical, key), _BY_IDENTITY[key] if identity else ""))
+            notes.append(same)
+            claims[measure][key] = Claim(
+                verdict == "T",
+                caveat="; ".join(n for n in notes if n),
+                formal_revision=_finite_pid.COPY_REVISION,
+                formal_scope="bivariate" if bivariate else "list",
             )
     claims["PID_CI"]["SR"] = Claim(
         True,
