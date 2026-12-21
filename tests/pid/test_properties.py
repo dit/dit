@@ -6,6 +6,7 @@ from itertools import product
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
 
 from dit import Distribution
 from dit.pid import (
@@ -36,7 +37,17 @@ from dit.pid import measures as pid_measures
 from dit.pid.distributions import bivariates, trivariates
 from dit.pid.helpers import property_table
 from dit.pid.measures import __all_pids
-from dit.pid.properties import _CLAIMS, PROPERTIES, PropertyReport, claims_for
+from dit.pid.properties import (
+    _CLAIMS,
+    _DISJUNCTION_COPIES,
+    PROPERTIES,
+    PropertyReport,
+    _copy_redundancy,
+    _disjunction_information,
+    claims_for,
+)
+from dit.shannon import mutual_information
+from dit.utils.testing import distributions
 
 # correlated sources, and a target copying both
 COPY = Distribution(
@@ -380,6 +391,68 @@ def test_identity():
     assert PID_Do(and_).check("ID")
 
 
+def test_disjunction_information():
+    """
+    On independent fair bits the disjunction information is log2(4/3).
+    """
+    fair = {(a, b): 0.25 for a in "01" for b in "01"}
+    assert _disjunction_information(fair) == pytest.approx(np.log2(4 / 3))
+
+
+@settings(max_examples=50, deadline=None)
+@given(dist=distributions(alphabets=((2, 4), (2, 4))))
+def test_disjunction_information_bounds_mutual_information(dist):
+    """
+    The disjunction information of two sources is at least their mutual information.
+    """
+    joint = {tuple(o): p for o, p in zip(dist.outcomes, dist.pmf, strict=True) if p > 0}
+    assert mutual_information(dist, [0], [1]) <= _disjunction_information(joint) + 1e-9
+
+
+def test_weak_identities():
+    """
+    Monotone identity and the disjunction bound weaken identity: I_wedge satisfies both, I_min
+    neither, and I_sx only the bound, which its copy redundancy attains.
+    """
+    and_ = bivariates["and"]
+    assert not PID_WB(and_).check("MID")
+    assert not PID_WB(and_).check("DB")
+    assert PID_GK(and_).check("MID")
+    assert PID_GK(and_).check("DB")
+    assert not PID_SX(and_).check("MID")
+    assert PID_SX(and_).check("DB")
+    sx = PID_SX(and_)
+    for name, joint in _DISJUNCTION_COPIES:
+        assert _copy_redundancy(sx, joint) == pytest.approx(_disjunction_information(joint)), name
+    assert PID_RR(and_).check("MID").max_violation == pytest.approx(0.600 - 0.567, abs=1e-3)
+    assert PID_RR(and_).check("DB").max_violation == pytest.approx(0.910 - 0.886, abs=1e-3)
+    assert PID_IG(and_).check("DB").max_violation == pytest.approx(0.118 - 0.060, abs=1e-3)
+
+
+def test_copy_redundancy_common_information():
+    """
+    For a target copying both sources, I_GK, I_prec and I_GH give the Gács-Körner common
+    information, here whether the sources are 2.
+    """
+    joint = {("0", "0"): 0.25, ("0", "1"): 0.05, ("1", "0"): 0.05, ("1", "1"): 0.25, ("2", "2"): 0.4}
+    common = -(0.4 * np.log2(0.4) + 0.6 * np.log2(0.6))
+    for pid in (PID_GK, PID_Prec, PID_GH):
+        assert _copy_redundancy(pid(bivariates["and"]), joint) == pytest.approx(common, abs=1e-6), pid.__name__
+
+
+def test_weak_identity_implications():
+    """
+    Identity implies monotone identity and the disjunction bound; monotone identity, subset
+    equality and global positivity imply independent identity. No claims contradict these.
+    """
+    for measure, claims in _CLAIMS.items():
+        holds = {key for key, claim in claims.items() if claim.holds}
+        if "ID" in holds:
+            assert {"MID", "DB"} <= holds, measure
+        if {"MID", "SE", "GP"} <= holds:
+            assert claims["IID"].holds is not False, measure
+
+
 def test_units():
     """
     Checks compare values in the units of the distribution.
@@ -567,6 +640,8 @@ def _swapped(dist):
 COUNTEREXAMPLES = {
     ("PID_GK", "*"): (SAME, None, {}),
     ("PID_RR", "LB"): (bivariates["rdn xor"], None, {}),
+    ("PID_RR", "MID"): (bivariates["and"], None, {}),
+    ("PID_RR", "DB"): (bivariates["and"], None, {}),
     ("PID_RDR", "BP"): (COPY, TWO, {}),
     ("PID_Proj", "BP"): (LESS_NOISY, None, {}),
     ("PID_GH", "M0"): (MAX_MIN, None, {}),
@@ -582,6 +657,7 @@ COUNTEREXAMPLES = {
     ("PID_IG", "LP0"): (bivariates["w"], None, {}),
     ("PID_IG", "LP"): (bivariates["w"], None, {}),
     ("PID_IG", "LB"): (bivariates["w"], None, {}),
+    ("PID_IG", "DB"): (bivariates["and"], None, {}),
     ("PID_CCS", "SE"): (SUBSOURCE_AND, None, {}),
     ("PID_CCS", "SCR"): (trivariates["anddup"], None, {}),
     ("PID_Prec", "SCR"): (MAX_MIN, None, {}),
@@ -613,6 +689,7 @@ COUNTEREXAMPLES = {
     ("PID_DeltaLambda", "IID"): (bivariates["and"], None, {}),
     ("PID_DeltaLambda", "ID"): (bivariates["and"], None, {}),
     ("PID_DeltaLambda", "TC"): (INDEPENDENT_COPY, TWO, {}),
+    ("PID_DeltaLambda", "DB"): (bivariates["and"], None, {}),
     ("PID_SKAR_nw", "S0"): (bivariates["wb 2"], None, {}),
     ("PID_SKAR_nw", "M0"): (bivariates["prob. 1"], None, {}),
     ("PID_SKAR_nw", "M1"): (bivariates["prob. 1"], None, {}),
