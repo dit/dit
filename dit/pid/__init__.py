@@ -2,7 +2,15 @@
 Partial information decompositions, and related decompositions.
 """
 
-from .bounds import ForcedOverlap, Interval, OverlapCondition, PIDBounds, forced_overlap, zero_overlap_conditions
+from .bounds import (
+    BOUND_PROPERTIES,
+    ForcedOverlap,
+    Interval,
+    OverlapCondition,
+    PIDBounds,
+    forced_overlap,
+    zero_overlap_conditions,
+)
 from .conditional import ConditionalPID, ContextualPID
 from .diagnostics import HiFi, HiFiDriver, PIDOverlap, TripletReport, hifi, pid_overlap, pid_overlaps, triplet_report
 from .distributions import bivariates, trivariates
@@ -19,6 +27,7 @@ from .properties import Claim, PropertyCheck, PropertyReport
 from .syndisc import ModifiedSynDisc, SynDisc
 
 __all__ = (
+    "BOUND_PROPERTIES",
     "GID",
     "PED_CS",
     "PED_MOS",

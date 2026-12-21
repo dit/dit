@@ -885,6 +885,7 @@ _ALIASES = {
     "star": "*",
     "assumption_star": "*",
     "blackwell": "BP",
+    "tcr": "TC",
 }
 
 
