@@ -582,6 +582,28 @@ def test_witness_and_conflict_edge_cases():
     with pytest.raises(ditException, match="No decomposition satisfies"):
         b_infeas.witness()
 
+    # Contradictory fixed + zero_overlap is infeasible even with properties=()
+    b_empty_conflict = PIDBounds(
+        bivariates["and"], properties=("SR", "LP"), fixed={((0,), (1,)): 0.5}, zero_overlap="all"
+    )
+    assert not b_empty_conflict.feasible
+    assert b_empty_conflict.conflict() == ()
+
+
+def test_property_coverage_edge_cases():
+    """Cover 1-source S0, non-deterministic target ID, and 4-var target TC deduplication."""
+    # 1-source S0
+    d1 = Distribution(["00", "11"], [0.5, 0.5])
+    assert PIDBounds(d1, sources=[[0]], target=[1], properties=("SR", "LP", "S0")).feasible
+
+    # Non-deterministic target with ID (H(Y | X0, X1) > 0)
+    d_noisy = Distribution(["000", "001", "110", "111"], [0.4, 0.1, 0.1, 0.4])
+    assert PIDBounds(d_noisy, properties=("SR", "LP", "ID")).feasible
+
+    # 4-variable target TC reaches the same 2-var conditional via two peel orders
+    d4 = Distribution([(a, b, a, b, a, b) for a, b in product((0, 1), repeat=2)], [0.25] * 4)
+    assert PIDBounds(d4, sources=[[0], [1]], target=[2, 3, 4, 5], properties=("SR", "LP", "TC")).feasible
+
 
 def test_from_informations_properties():
     """_from_informations accepts set-function properties and rejects distribution-only ones."""
