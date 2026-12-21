@@ -1524,10 +1524,10 @@ For two sources :cite:`vansanten2026between` recommend reporting the co-informat
 .. autoclass:: TripletReport
    :no-index:
 
-Bounds on every nonnegative decomposition
------------------------------------------
+Bounds on decompositions from PID properties
+--------------------------------------------
 
-The Shannon equations fix the mutual information :math:`\I{X_A : Y}` of each group of sources. With two sources they leave one free parameter, the overlap above; with three they leave 11, with four 151 and with five 7548. Local positivity, :math:`\pi \geq 0`, turns this space into a polytope of nonnegative decompositions. :class:`PIDBounds` reports the range of every atom and every redundancy over it, without choosing a redundancy measure :cite:`vansanten2026between`. Each interval is a projection. Different intervals generally reach their ends at different decompositions, so not every combination of values within them is possible.
+The Shannon equations (self-redundancy, ``'SR'``) fix the mutual information :math:`\I{X_A : Y}` of each group of sources. With two sources they leave one free parameter, the overlap above; with three they leave 11, with four 151 and with five 7548. Local positivity (``'LP'``), :math:`\pi \geq 0`, turns this space into a polytope of nonnegative decompositions. :class:`PIDBounds` reports the range of every atom and every redundancy over the decompositions satisfying a chosen set of properties, defaulting to ``properties=('SR', 'LP')`` :cite:`vansanten2026between`. Each interval is a projection. Different intervals generally reach their ends at different decompositions, so not every combination of values within them is possible.
 
 .. ipython::
 
@@ -1535,7 +1535,51 @@ The Shannon equations fix the mutual information :math:`\I{X_A : Y}` of each gro
 
    In [82]: print(PIDBounds(trivariates['anddup']))
 
-The upper end of every redundancy is that of :math:`\Immi{\bullet}`, and the upper end of every unique information is Hi-Fi's :math:`U_i`. In each case one decomposition attains every bound at once. :meth:`PIDBounds.positions` locates a decomposition's atoms within their intervals. The ``fixed`` and ``zero_overlap`` arguments add constraints, such as the pairwise redundancies of a two-source measure or Hi-Fi's zero overlaps. Each interval takes up to two linear programs, so five sources, with 7579 atoms, are evaluated one node at a time. For more sources, see the layer cake below.
+The upper end of every redundancy under ``('SR', 'LP')`` is that of :math:`\Immi{\bullet}`, and the upper end of every unique information is Hi-Fi's :math:`U_i`. In each case one decomposition attains every bound at once. :meth:`PIDBounds.positions` locates a decomposition's atoms within their intervals, and :meth:`PIDBounds.witness` returns one feasible decomposition. The ``fixed`` and ``zero_overlap`` arguments add explicit constraints, such as the pairwise redundancies of a two-source measure or Hi-Fi's zero overlaps. Each interval takes up to two linear programs, so five sources, with 7579 atoms, are evaluated one node at a time. For more sources, see the layer cake below.
+
+Any subset of :data:`~dit.pid.bounds.BOUND_PROPERTIES` can be passed to ``properties`` (by key or name from :ref:`Checking Properties <checking-properties>`, plus ``'TCR'`` for ``'TC'``). Single-lattice properties (``'SR'``, ``'LP'``, ``'LP0'``, ``'LP1'``, ``'GP'``, ``'M0'``, ``'SE'``, ``'LB'``, ``'ID'``, ``'IID'``, ``'BP'``, ``'S0'``, ``'M1'``) constrain each lattice directly; relational properties (``'TC'``, ``'TM'``, ``'SCR'``, ``'S1'``, ``'TE'``, ``'*'``) couple the root lattice with the lattices of derived distributions into one linear program (recursing over sub-targets for ``'TC'`` and ``'TM'``). Adding properties narrows the feasible set—for example, the Gács–Körner lower bound (``'LB'``) collapses ``'rdn xor'`` to a unique decomposition, and dropping ``'LP'`` in favor of ``('SR', 'GP', 'M0')`` allows signed atoms while keeping redundancies nonnegative and monotone:
+
+.. ipython::
+
+   In [83]: lb = PIDBounds(bivariates['rdn xor'], properties=('SR', 'LP', 'LB'))
+
+   @doctest
+   In [84]: lb.identified == frozenset(lb.nodes)
+   Out[84]: True
+
+   In [85]: {node: round(val, 4) for node, val in lb.witness().items()}
+
+   In [86]: signed = PIDBounds(trivariates['max min'], properties=('SR', 'GP', 'M0', 'SCR'))
+
+   @doctest
+   In [87]: signed.feasible, tuple(round(v, 6) for v in signed.get_red(((0, 2), (1, 2))))
+   Out[87]: (True, (0.0, 0.0))
+
+When no decomposition satisfies the requested properties, :attr:`~PIDBounds.feasible` is ``False`` and :meth:`PIDBounds.conflict` returns a minimal inconsistent subset of properties (removing any single property restores feasibility). This reproduces classical and newer impossibility results directly on individual distributions:
+
+.. ipython::
+
+   @doctest
+   In [88]: PIDBounds(trivariates['xor cat'], properties=('SR', 'LP', 'ID', 'S0')).conflict()
+   Out[88]: ('LP', 'ID')
+
+   @doctest
+   In [89]: PIDBounds(trivariates['max min'], properties=('SR', 'LP', 'SCR', 'S0')).conflict()
+   Out[89]: ('SR', 'LP', 'SCR')
+
+   @doctest
+   In [90]: PIDBounds(bivariates['sum'], properties=('SR', 'LP', 'BP', 'S1')).conflict()
+   Out[90]: ('SR', 'BP', 'S1')
+
+   In [91]: from itertools import product
+
+   In [92]: copy_xor = dit.Distribution([(a, b, a, b, a ^ b) for a, b in product((0, 1), repeat=2)], [0.25] * 4)
+
+   @doctest
+   In [93]: PIDBounds(copy_xor, sources=[[0], [1]], target=[2, 3, 4], properties=('SR', 'LP', 'TCR')).conflict()
+   Out[93]: ('SR', 'LP', 'TC')
+
+Notice how :meth:`~PIDBounds.conflict` isolates the exact source of each contradiction: on Rauh et al.'s ``'xor cat'``, ``('LP', 'ID')`` already conflicts even without ``'SR'``; on Gutknecht's ``'max min'``, ``('SR', 'LP', 'SCR')`` is minimal; on ``'sum'``, ``('SR', 'BP', 'S1')`` conflicts even without ``'LP'``; and on the three-variable target :math:`T = (X_0, X_1, X_0 \oplus X_1)`, recursive target peeling detects the ``('SR', 'LP', 'TC')`` conflict.
 
 .. autoclass:: PIDBounds
    :no-index:
@@ -1604,6 +1648,8 @@ On ``trivariates['permutation']``, uniform over the permutations of 0, 1, 2, 3, 
 .. autofunction:: max_unique_atoms
    :no-index:
 
+
+.. _checking-properties:
 
 Checking Properties
 ===================
