@@ -1283,6 +1283,11 @@ def _source_chain_rule_claims():
             False, caveat="on 'anddup', I_cap({0:1}{0:2}) = 0.458, but I(X0 : T) + I_cap({1}{2} | X0) = 0.311"
         ),
         "PID_CI": Claim(False, caveat="on 'dbl xor', I_cap({0:1}{0:2}) = 1, but I(X0 : T) + I_cap({1}{2} | X0) = 0"),
+        "PID_SKAR_tw_UI": Claim(
+            False,
+            caveat=f"{_PAIR_ERASURE}; with a fair bit C as a third source {_EITHER_WAY}, and T = B,"
+            " I_cap({0:2}{1:2}) = 0.170, but I(C : T) + I_cap({0}{1} | C) = 0.151",
+        ),
     }
 
 
@@ -1358,6 +1363,14 @@ _COPY_OR = "for independent fair bits and T = (X0, X0 or X1), the redundancy is 
 _XOR_AND = (
     "for independent fair bits X0, X1, N and T = (X0 xor X1, X1 and N), the redundancy is 0, but the chain rule gives"
 )
+# fair bits A, B and an erased copy E of both: with sources (A, E) and T = B, the two terms of the UI
+# construction of the two-way rate are 0.189 and 0.151
+_PAIR_ERASURE = (
+    "for fair bits A, B equal with probability 3/4 and E = (A, B) erased with probability 1/5, A and B have no"
+    " key against E, which can make them independent by merging its erasures with some of its observations,"
+    " while E and B have I(E : B | A), E announcing its erasures"
+)
+_EITHER_WAY = "making (X0, X1) = (A, E) or (E, A)"
 
 
 def _holds(caveat, source=""):
@@ -1590,7 +1603,35 @@ def _determined_claims():
                 " probability 0.1, X0 is less noisy than X1 but not Blackwell superior to it, yet pi({1}) = 0"
             ),
         },
-        "PID_SKAR_tw_UI": {**ui_construction, "*": skar_star, "BP": _fails(blackwell_sum.format("1/2"))},
+        "PID_SKAR_tw_UI": {
+            **ui_construction,
+            "TM": _fails(
+                f"{_PAIR_ERASURE}; with a fair bit C known to all three {_EITHER_WAY}, and T = (C, B), the"
+                " redundancy is 1.170, but telling T where E is erased gives A and B a key there, and lowers it to"
+                " 1.151"
+            ),
+            "TC": _fails(
+                "for independent fair bits and T = (X0 xor X1, X0), the redundancy is at most I(X0 : X1) = 0, as is"
+                " that about X0 xor X1, but given the parity each source determines the other and X0, so the chain"
+                " rule gives 1"
+            ),
+            "S1": _fails(
+                f"{_PAIR_ERASURE}; with a fair bit C known to all three {_EITHER_WAY}, and T = (C, B), the"
+                " redundancy is 1.170, but with T exchanged for either source it is 1.151"
+            ),
+            "*": skar_star,
+            "BP": _fails(blackwell_sum.format("1/2")),
+            "AD": _fails(
+                f"{_PAIR_ERASURE}; with sources (A, E) and T = B the redundancy is 0.151, as with the sources"
+                " exchanged, but in the pair the smaller term of each adds to the larger of the other, giving 0.340"
+                " rather than 0.302"
+            ),
+            "DI": _fails(
+                f"{_PAIR_ERASURE}; with a bit C known to both sources, 1 with probability w, {_EITHER_WAY}, and"
+                " T = B, the redundancy is 0.151 + 0.038 min{w, 1 - w}, which kinks at w = 1/2; on a fixed sparse"
+                " support, not a claim about the full Cartesian interior"
+            ),
+        },
         "PID_CI": {
             "SR": _holds("self-redundancy of the union information (Theorem 1)", "gomes2024measure"),
             "S0": _holds("symmetry of the union information (Theorem 1)", "gomes2024measure"),
@@ -1625,6 +1666,23 @@ def _determined_claims():
             "S1": _fails("on 'pnt. unq.', exchanging T with X0 changes the redundancy from 1/4 to 0"),
             "*": _fails("on 'simple', 0.311, but 0.082 under p(t) p(x0 | t) p(x1 | t)"),
             "BP": _fails(blackwell_sum.format("0.311")),
+            "AD": _fails(
+                "the union information is the smaller of I(X0 X1 : T) and its value under p(t) p(x0 | t) p(x1 | t),"
+                " each of which adds over independent systems: 'simple' has the first, 0.311, and 'synergy' the"
+                " second, 0, but the two together have min{1.311, 0.541}, so I_cap = 0.082 rather than 0.311"
+            ),
+            "CO": _fails(
+                "for fair bits X0, X1, T = (X0 and X1), and X2 = X0 flipped with probability e, the coupling treats X2"
+                " as a second reading of T, and I_cap({0}{1}{2}) tends to 0.222 as e -> 0, but at e = 0 X2 is a"
+                " function of X0 and is pruned, and I_cap({0}{1}{2}) = 0.082; for two sources the cap"
+                " I(X0 X1 : T) absorbs the jump"
+            ),
+            "DI": _fails(
+                "for a fair bit T read by two binary symmetric channels with crossover 0.1, moving mass c to the"
+                " outcomes where both readings are right or both wrong keeps each channel, but where the readings"
+                " are independent given T (c = 0) the union information switches from its value under"
+                " p(t) p(x0 | t) p(x1 | t) to I(X0 X1 : T), and I_cap has one-sided derivatives 0 and 4.375"
+            ),
             "EI": labels,
         },
         "PID_dep_a": {
