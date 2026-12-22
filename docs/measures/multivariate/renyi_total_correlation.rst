@@ -42,7 +42,7 @@ Independent variables share nothing at any order:
    Out[6]: 0.0
 
 Two inequivalent definitions
-===========================
+============================
 
 The entropy difference above appears explicitly in `Eq. (4) of arXiv:1611.02046 <https://arxiv.org/abs/1611.02046>`_. It is not generally nonnegative: for probabilities ``[0.8, 0.1, 0.1]`` on ``['00', '01', '10']``, its order-two value is approximately -0.02685 bits. Rényi entropy lacks the general subadditivity property that guarantees nonnegativity in the Shannon case.
 
