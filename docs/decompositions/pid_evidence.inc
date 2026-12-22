@@ -184,6 +184,14 @@ Coordinate, directed and bounded constructions
 * :class:`PID_CI` uses a coordinate partition for union information. The Lean
   result is singleton normalization (SR); other claims in the registry have
   separate evidence. It is not a theorem of multivariate nonnegativity.
+  ``dit`` refutes additivity, continuity and differentiability without a published
+  source. The union information is the smaller of the information the sources
+  together have about the target and its value under the conditionally
+  independent coupling, each additive. The smaller one can
+  differ between the factors of a product, and the two cross where the sources are
+  independent given the target, which kinks the redundancy. For two sources the cap
+  keeps the union information continuous. For three, a source that becomes a
+  function of another is pruned, and the redundancy jumps.
 * :class:`PID_SKAR_nw`, :class:`PID_SKAR_owa`, :class:`PID_SKAR_owb` and
   :class:`PID_SKAR_tw` expose directed rate premeasures as unique informations.
   Directed rates need not agree on a single redundancy. They do not inherit
@@ -192,6 +200,22 @@ Coordinate, directed and bounded constructions
   It clips to the feasible atom interval; the redundancy can be undetermined
   when the bounds do not identify it. The finite Lean interval result does not
   identify the operational rate or certify numerical tightness of the bounds.
+  Where the bounds pin the rates, ``dit`` refutes target monotonicity, strong
+  symmetry, additivity, differentiability and the source chain rule on a *pair
+  erasure*: fair bits :math:`A, B` equal with probability 3/4, and :math:`E = (A, B)`
+  erased with probability 1/5. By merging its erasures with some of its
+  observations, :math:`E` makes :math:`A` and :math:`B` independent, so their
+  intrinsic information, and with it their two-way rate against :math:`E`, is 0
+  :cite:`maurer1997intrinsic`. :math:`E` and :math:`B` reach :math:`I(E : B | A)`
+  with a one-way protocol in which :math:`E` announces its erasures
+  :cite:`ahlswede1993common`. So the two terms of the UI construction differ.
+  Products, a context known to the sources, and telling :math:`B` where :math:`E`
+  is erased combine the terms differently. A mixture of the erasure and its
+  exchange kinks the redundancy on their fixed sparse support. No published
+  source covers these constructions. Independent bits and the target :math:`(X_0 \oplus X_1, X_0)`
+  refute the target chain rule without any rate, as the redundancy is at most
+  :math:`I(X_0 : X_1)`. Continuity is left open: it would follow from the
+  continuity of the two-way rate itself.
 
 Weakenings of identity
 ^^^^^^^^^^^^^^^^^^^^^^

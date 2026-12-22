@@ -9,9 +9,12 @@ import pytest
 from hypothesis import given, settings
 
 from dit import Distribution
+from dit.multivariate.secret_key_agreement import intrinsic_mutual_information, one_way_skar
+from dit.multivariate.secret_key_agreement.two_way_skar import two_way_skar_bounds
 from dit.pid import (
     PID_BROJA,
     PID_CCS,
+    PID_CI,
     PID_CT,
     PID_GH,
     PID_GK,
@@ -32,6 +35,7 @@ from dit.pid import (
     PID_HiFi,
     PID_Prec,
     PID_Proj,
+    PID_SKAR_tw_UI,
 )
 from dit.pid import measures as pid_measures
 from dit.pid.distributions import bivariates, trivariates
@@ -634,6 +638,35 @@ def _swapped(dist):
     return Distribution([(o[1], o[0], o[2]) for o in dist.outcomes], dist.pmf)
 
 
+# independent fair bits, and the target (X0 xor X1, X0)
+PARITY_COPY = _distribution([(a, b, a ^ b, a) for a, b in BITS])
+# (A, E, B) for fair bits A, B equal with probability 3/4 and E = (A, B) erased with probability
+# 1/5: A and B have no two-way secret key against E, while E and B have I(E : B | A)
+PAIR_ERASURE = _distribution(
+    [(a, f"{a}{b}" if kept else "e", b) for a, b in BITS for kept in (True, False)],
+    [(3 / 8 if a == b else 1 / 8) * (4 / 5 if kept else 1 / 5) for a, b in BITS for kept in (True, False)],
+)
+
+
+def _either_way(w=1 / 2):
+    """
+    (X0, X1, C, T): the pair erasure, or with probability w (C = 1) the pair erasure with its
+    sources exchanged. The alphabets of A and E differ, so each source knows C.
+    """
+    outcomes = [(o[0], o[1], 0, o[2]) for o in PAIR_ERASURE.outcomes]
+    outcomes += [(o[1], o[0], 1, o[2]) for o in PAIR_ERASURE.outcomes]
+    return _distribution(outcomes, [*((1 - w) * PAIR_ERASURE.pmf), *(w * PAIR_ERASURE.pmf)])
+
+
+EITHER_WAY = _either_way()
+# C known to all three
+EITHER_WAY_SHARED = _distribution([(c + x0, c + x1, c + t) for x0, x1, c, t in EITHER_WAY.outcomes], EITHER_WAY.pmf)
+# and T = ((C, B), whether E is erased)
+EITHER_WAY_FLAGGED = _distribution(
+    [(x0, x1, t, int("e" in x0 + x1)) for x0, x1, t in EITHER_WAY_SHARED.outcomes], EITHER_WAY_SHARED.pmf
+)
+
+
 # The counterexample behind each failure claimed without a source and each corrected
 # entry: the distribution, its sources and target if not the default, and the keyword
 # arguments of the check.
@@ -703,8 +736,13 @@ COUNTEREXAMPLES = {
     ("PID_SKAR_owa_UI", "*"): (bivariates["simple"], None, {}),
     ("PID_SKAR_owa_UI", "BP"): (bivariates["sum"], None, {}),
     ("PID_SKAR_owb_UI", "BP"): (LESS_NOISY, None, {}),
+    ("PID_SKAR_tw_UI", "TM"): (EITHER_WAY_FLAGGED, TWO, {}),
+    ("PID_SKAR_tw_UI", "TC"): (PARITY_COPY, TWO, {}),
+    ("PID_SKAR_tw_UI", "S1"): (EITHER_WAY_SHARED, None, {}),
     ("PID_SKAR_tw_UI", "*"): (bivariates["simple"], None, {}),
     ("PID_SKAR_tw_UI", "BP"): (bivariates["sum"], None, {}),
+    ("PID_SKAR_tw_UI", "AD"): (PAIR_ERASURE, None, {"other": _swapped(PAIR_ERASURE)}),
+    ("PID_SKAR_tw_UI", "SCR"): (EITHER_WAY, None, {"context": [2]}),
     ("PID_CI", "M0"): (trivariates["anddup"], None, {}),
     ("PID_CI", "GP"): (trivariates["xor cat"], None, {}),
     ("PID_CI", "LP1"): (trivariates["xor cat"], None, {}),
@@ -716,6 +754,7 @@ COUNTEREXAMPLES = {
     ("PID_CI", "S1"): (bivariates["pnt. unq."], None, {}),
     ("PID_CI", "*"): (bivariates["simple"], None, {}),
     ("PID_CI", "BP"): (bivariates["sum"], None, {}),
+    ("PID_CI", "AD"): (bivariates["simple"], None, {"other": bivariates["synergy"]}),
     ("PID_CI", "SCR"): (trivariates["dbl xor"], None, {}),
     ("PID_dep_a", "TM"): (COPY_OR, TWO, {}),
     ("PID_dep_a", "TC"): (AND_XOR, TWO, {}),
@@ -750,15 +789,31 @@ SLOW = {
 }
 
 
+def _small_auxiliary_bounds(dist, rvs, crvs):
+    """
+    The two-way secret key rate lies between the one-way rates and the intrinsic information.
+    One-way protocols with auxiliaries of at most three letters often meet the least intrinsic
+    information of three seeded searches, and then pin the rate in seconds, where dit's search
+    over auxiliaries as large as the cardinality bounds allow takes hours on ten letters. Where
+    they do not meet, dit's bounds.
+    """
+    upper = min(intrinsic_mutual_information(dist, rvs, crvs, rng=seed) for seed in range(3))
+    lower = max(one_way_skar(dist, x, y, crvs, bound_u=3, bound_v=3) for x, y in (rvs, rvs[::-1]))
+    return (lower, upper) if abs(upper - lower) <= 1e-6 else two_way_skar_bounds(dist, rvs, crvs)
+
+
 def test_counterexamples_complete():
     """
     Every dit-only failure without a literature source has an executable witness.
-    Refuted Lean cells already have witnesses in their respective scorecards.
+    Refuted Lean cells already have witnesses in their respective scorecards. No single
+    distribution refutes continuity or differentiability; their failures have tests of
+    their own.
     """
     for measure, claims in _CLAIMS.items():
         for key, claim in claims.items():
+            checkable = PROPERTIES[key].check is not None
             if claim.holds is False and not claim.formal_revision and (not claim.source or claim.mark == "!"):
-                assert (measure, key) in COUNTEREXAMPLES, (measure, key)
+                assert (measure, key) in COUNTEREXAMPLES or not checkable, (measure, key)
 
 
 def test_blackwell_property_excludes_target_monotonicity():
@@ -776,15 +831,74 @@ def test_blackwell_property_excludes_target_monotonicity():
     ("measure", "key"),
     [pytest.param(*k, marks=pytest.mark.slow) if k[0] in SLOW else k for k in COUNTEREXAMPLES],
 )
-def test_counterexamples(measure, key):
+def test_counterexamples(measure, key, monkeypatch):
     """
-    Each listed counterexample fails its property, and the claim says so.
+    Each listed counterexample fails its property, and the claim says so. Each check computes
+    only the redundancies it compares, and bounds two-way secret key rates with small
+    auxiliaries first.
     """
+    monkeypatch.setattr("dit.pid.measures.iskar.two_way_skar_bounds", _small_auxiliary_bounds)
     assert claims_for(measure)[key].holds is False
     dist, layout, kwargs = COUNTEREXAMPLES[measure, key]
     pid_class = getattr(pid_measures, measure)
-    pid = pid_class(dist) if layout is None else pid_class(dist, *layout)
+    pid = pid_class(dist, compute=False) if layout is None else pid_class(dist, *layout, compute=False)
     assert pid.check(key, **kwargs).holds is False
+
+
+def test_ci_continuity_fails():
+    """
+    For fair bits X0, X1, T = (X0 and X1), and X2 = X0 flipped with probability e, the
+    redundancy of PID_CI jumps at e = 0, where X2 becomes a function of X0 and is pruned.
+    """
+
+    def redundancy(e):
+        flips = (0, 1) if e else (0,)
+        outcomes = [(a, b, a ^ f, a & b) for a, b in BITS for f in flips]
+        pmf = [(e if f else 1 - e) / 4 for _ in BITS for f in flips]
+        return PID_CI(_distribution(outcomes, pmf), [[0], [1], [2]], [3]).get_red(((0,), (1,), (2,)))
+
+    assert claims_for("PID_CI")["CO"].holds is False
+    assert redundancy(1e-7) == pytest.approx(0.222, abs=1e-3)
+    assert redundancy(0) == pytest.approx(0.082, abs=1e-3)
+
+
+def test_ci_differentiability_fails():
+    """
+    A fair bit T read by two binary symmetric channels with crossover 0.1, with mass c
+    moved to the outcomes where both readings are right or both wrong: at c = 0 the union
+    information of PID_CI switches between its two terms, and the redundancy kinks.
+    """
+
+    def redundancy(c):
+        outcomes = [(x0, x1, t) for t, x0, x1 in product((0, 1), repeat=3)]
+        pmf = [
+            ((0.9 if x0 == t else 0.1) * (0.9 if x1 == t else 0.1) + (c if x0 == x1 else -c)) / 2
+            for x0, x1, t in outcomes
+        ]
+        return PID_CI(_distribution(outcomes, pmf)).get_red(((0,), (1,)))
+
+    h = 1e-6
+    assert claims_for("PID_CI")["DI"].holds is False
+    assert (redundancy(0) - redundancy(-h)) / h == pytest.approx(0, abs=1e-2)
+    assert (redundancy(h) - redundancy(0)) / h == pytest.approx(4.375, abs=1e-2)
+
+
+@pytest.mark.slow
+def test_skar_tw_ui_differentiability_fails(monkeypatch):
+    """
+    On the pair erasure with its sources exchanged with probability w, the redundancy of
+    PID_SKAR_tw_UI is the smaller of two terms affine in w, which cross at w = 1/2: these
+    difference quotients are its one-sided derivatives there.
+    """
+    monkeypatch.setattr("dit.pid.measures.iskar.two_way_skar_bounds", _small_auxiliary_bounds)
+
+    def redundancy(w):
+        return PID_SKAR_tw_UI(_either_way(w), [[0], [1]], [3]).get_red(((0,), (1,)))
+
+    assert claims_for("PID_SKAR_tw_UI")["DI"].holds is False
+    middle = redundancy(1 / 2)
+    assert (middle - redundancy(1 / 4)) * 4 == pytest.approx(0.0377, abs=1e-3)
+    assert (redundancy(3 / 4) - middle) * 4 == pytest.approx(-0.0377, abs=1e-3)
 
 
 def test_claims_cover_known_measures_and_properties():
