@@ -193,9 +193,9 @@ def test_speed():
 
 
 def test_budget_and_method():
-    """Searches beyond the budget, and unknown methods, are refused."""
+    """Exhaustive searches beyond the budget, and unknown methods, are refused."""
     with pytest.raises(ditException, match="budget"):
-        subvariable_factorization(dyadic, budget=10)
+        subvariable_factorization(dyadic, method="exhaustive", budget=10)
     with pytest.raises(ditException, match="method"):
         subvariable_factorization(dyadic, method="magic")
 

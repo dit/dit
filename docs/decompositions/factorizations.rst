@@ -118,13 +118,77 @@ shape:
 
    In [11]: [kronecker_defect(triadic, wires).defect, kronecker_defect(triadic, layers).defect]
 
+Larger alphabets
+================
+
+Exhaustive search is the only method that certifies its answer, and it is used
+whenever the number of split combinations fits within ``budget``. Beyond that,
+``method='auto'`` tries the following, each reporting ``status='best found'``:
+
+* **Peeling meets.** The Gács–Körner common variable of a set of variables does
+  not depend on labels. If it is an independent factor, then the conditional
+  tables given each of its values are one table up to relabeling within
+  blocks, and each variable splits as the meet and a remainder. The search
+  recurses on the smaller conditional table, so a copied bit on 8-symbol
+  variables reduces a :math:`1681^3`-combination search to a
+  :math:`4 \times 4 \times 4` one.
+* **Seeded grids.** Only splits that expose every meet as the joint value of
+  some micro-variables are tried. A meet inside a generic factor can be a
+  coarser function of a micro-variable, which is why this is a heuristic.
+* **Annealing.** A stochastic local search over bijections, for alphabets too
+  large even to list their splits. It returns an exact factorization, but often
+  not the finest.
+
+.. ipython::
+
+   In [13]: wide = dit.Distribution([(2 * int(a) + e, 2 * int(b) + f, 2 * int(c) + g) for a, b, c in triadic.outcomes for e in (0, 1) for f in (0, 1) for g in (0, 1)], [1 / 64] * 64)
+
+   In [14]: print(subvariable_factorization(wide, budget=3000))
+
+Approximate factorizations
+==========================
+
+Noise destroys exact factorizations, but not the structure behind them.
+:func:`factorization_pareto` reports, for each number of factors, the split and
+grouping with the smallest defect. Mixing triadic with 5% uniform noise leaves
+its two-factor structure at 0.077 bits, while a third factor costs 0.9 bits:
+
+.. ipython::
+
+   In [15]: noise = dit.uniform([(a, b, c) for a in '0123' for b in '0123' for c in '0123'])
+
+   In [16]: noisy = dit.mixture_distribution([triadic, noise], [0.95, 0.05])
+
+   In [17]: [round(f.defect, 3) for f in factorization_pareto(noisy)]
+
+Factor types are computed exactly, so they read ``'generic'`` on noisy factors.
+A positive ``tol`` in :func:`subvariable_factorization` instead treats small
+mutual informations as zero; the reported ``defect`` is always exact.
+
+Linear structure
+================
+
+Pulled back to the support, the local functions (functions of one variable)
+span a space whose dimension over :math:`\mathbb{F}_q` is a relabeling
+invariant, :func:`local_function_rank`. The relations among them are the
+support's parity checks, :func:`support_parity_checks`. Over
+:math:`\mathbb{F}_2`, dyadic's span is 7-dimensional and triadic's
+6-dimensional, because triadic's parity bit is one more relation; over
+:math:`\mathbb{F}_3` both are 8-dimensional:
+
+.. ipython::
+
+   In [18]: [local_function_rank(d) for d in (dyadic, triadic)]
+
+   In [19]: [local_function_rank(d, q=3) for d in (dyadic, triadic)]
+
 Limits
 ======
 
 The exhaustive search grows factorially with alphabet size. It is intended for
-alphabets of up to about eight symbols and a handful of variables;
-``budget`` caps the number of combinations, and larger problems raise an
-error rather than returning an uncertified answer. The tolerance ``tol``
-decides when a mutual information counts as zero; distributions with dyadic
-probabilities are exact, and others should be given a tolerance that reflects
-their precision.
+alphabets of up to about eight symbols and a handful of variables, and
+``budget`` caps the number of combinations it will try. The other methods have
+no guarantee: a ``'best found'`` result is exact (check ``exact``), but a finer
+factorization may exist. The tolerance ``tol`` decides when a mutual
+information counts as zero; distributions with dyadic probabilities are exact,
+and others should be given a tolerance that reflects their precision.
