@@ -64,6 +64,7 @@ Note that all code snippets in this documentation assume that the following line
    decompositions/pid
    decompositions/profiles
    decompositions/factorizations
+   decompositions/factorization_walkthrough
    decompositions/visualization
 
 .. toctree::
