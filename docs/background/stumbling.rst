@@ -189,6 +189,12 @@ This result implies that any measure built form Shannon-like information
 measures necessarily can not distinguish between distributions with different
 scales of interaction.
 
+The joint tables themselves do tell them apart. Relabeling each variable as a
+pair of bits exposes three independent pairwise wires in the first and a
+three-way copied bit and parity bit in the second, and
+:func:`~dit.factorizations.subvariable_factorization` recovers this from any
+relabeling of either table; see :doc:`../decompositions/factorizations`.
+
 
 Local Modifications Can Create Redundancy
 -----------------------------------------

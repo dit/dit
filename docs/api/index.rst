@@ -48,6 +48,7 @@ Decompositions and Profiles
 
    dit.pid
    dit.profiles
+   dit.factorizations
    dit.visualization
 
 Channels, Coding, and Rate-Distortion
