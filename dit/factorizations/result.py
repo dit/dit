@@ -129,6 +129,50 @@ class Factorization:
         """
         return [f.type for f in self.factors]
 
+    def hypergraph_weights(self):
+        """
+        The factorization as a weighted hypergraph of unit tensors.
+
+        A wire or copy factor whose parts take ``d`` values is, as a support
+        tensor, the unit (GHZ) tensor of dimension ``d`` on its variables. So is
+        a parity factor given by a group sum, after a Fourier transform on each
+        part over the complex numbers (but not over fields whose characteristic
+        divides ``d``). Its weight is :math:`\\log_2 d`. The support tensor of
+        the distribution is then the weighted hypergraph tensor with these
+        weights, up to local factors, which do not affect tensor ranks.
+
+        Returns
+        -------
+        weights : dict or None
+            Maps each tuple of variables to the total weight of the wire, copy
+            and parity factors on it. None if a factor on two or more variables
+            is generic.
+
+        Examples
+        --------
+        Dyadic is the triangle with unit weights (the support of
+        :math:`2 \\times 2` matrix multiplication); triadic is a doubled
+        three-way edge:
+
+        >>> from dit.example_dists import dyadic, triadic
+        >>> from dit.factorizations import subvariable_factorization
+        >>> subvariable_factorization(dyadic).hypergraph_weights()
+        {(0, 1): 1.0, (0, 2): 1.0, (1, 2): 1.0}
+        >>> subvariable_factorization(triadic).hypergraph_weights()
+        {(0, 1, 2): 2.0}
+        """
+        weights = {}
+        for f in self.factors:
+            if len(f.variables) < 2:
+                continue
+            if f.type not in ("wire", "copy", "parity"):
+                return None
+            v = f.variables[0]
+            idx = [j for (u, j) in f.micro if u == v]
+            d = len({tuple(code[j] for j in idx) for code in self.encodings[v].values()})
+            weights[f.variables] = weights.get(f.variables, 0.0) + float(np.log2(d))
+        return weights
+
     def micro_labels(self):
         """
         The labels of all micro-variables, variable by variable.
