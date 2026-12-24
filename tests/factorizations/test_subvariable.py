@@ -172,19 +172,16 @@ def test_micro_distribution():
     assert micro.get_rv_names() == ("0.a", "0.b", "1.a", "1.b", "2.a", "2.b")
 
 
-def test_table():
+def test_table(monkeypatch):
     """The table lists every factor."""
     text = str(subvariable_factorization(dyadic))
     assert "3 factors" in text
     assert text.count("wire") == 3
     f = subvariable_factorization(triadic)
+    monkeypatch.setitem(dit.ditParams, "repr.print", False)
     assert "Factorization" in repr(f)
-    old = dit.ditParams["repr.print"]
-    try:
-        dit.ditParams["repr.print"] = True
-        assert "copy" in repr(f)
-    finally:
-        dit.ditParams["repr.print"] = old
+    monkeypatch.setitem(dit.ditParams, "repr.print", True)
+    assert "copy" in repr(f)
 
 
 def test_speed():
