@@ -182,6 +182,83 @@ support's parity checks, :func:`support_parity_checks`. Over
 
    In [19]: [local_function_rank(d, q=3) for d in (dyadic, triadic)]
 
+Matroids
+========
+
+The entropies of all subsets of variables form a polymatroid,
+:func:`entropic_polymatroid`. When they are integer multiples of one unit and
+every non-constant variable is worth exactly one unit, they are the rank
+function of a matroid, and the distribution is *matroidal*
+(:func:`entropic_matroid`). The XOR of two bits is the uniform matroid
+:math:`U_{2,3}` (every pair of variables determines the third), and a bit
+copied three times is :math:`U_{1,3}`.
+
+Neither dyadic nor triadic is matroidal on its variables: in units of one bit
+each variable has rank 2, so both are the same integer 2-polymatroid. On the
+micro-variables of their finest factorizations, both are matroids, and
+different ones:
+
+.. ipython::
+
+   In [20]: rep = matroid_representation(dyadic)
+
+   In [21]: rep.name, rep.level, rep.kind
+
+   In [22]: matroid_representation(triadic).name
+
+The micro level uses the finest factorization because the matroid of a product
+is the direct sum of the matroids of its factors, so its components are the
+factors themselves. Any other choice of micro-variables can hide that
+structure.
+
+Three questions are kept apart. Whether a distribution is matroidal is
+:func:`entropic_matroid`. *How* it realizes its matroid is the ``kind`` of
+:func:`matroid_representation`:
+
+* ``'linear'``: the support is a coset of a subspace over a field, so the
+  distribution is a linear code;
+* ``'abelian-group'``: a coset of a subgroup of a product of abelian groups (a
+  group code);
+* ``'partition'``: uniform on its support, which always gives a partition
+  representation, but neither of the above was found.
+
+Which fields can represent the abstract matroid at all is
+:meth:`Matroid.representation`, reported for each field in ``representable``.
+These come apart. The sum of two independent uniform :math:`\mathbb{Z}_4`
+variables is :math:`U_{2,3}`, which is binary, but no relabeling makes the
+distribution linear over :math:`\mathbb{F}_2` or :math:`\mathbb{F}_4`:
+
+.. ipython::
+
+   In [23]: z4 = dit.uniform([(a, b, (a + b) % 4) for a in range(4) for b in range(4)])
+
+   In [24]: rep = matroid_representation(z4)
+
+   In [25]: rep.name, rep.kind, rep.groups, rep.representable
+
+The :class:`Matroid` class works with the rank function directly. It provides
+bases, circuits, flats, duals, minors, connected components, isomorphism, names
+for small matroids (:func:`named_matroid`), and representations over prime
+fields, with an excluded minor as a witness when there is none:
+
+.. ipython::
+
+   In [26]: u24 = named_matroid('U(2,4)')
+
+   In [27]: u24.representation(2), u24.excluded_minor(2)
+
+   In [28]: u24.representation(3)
+
+Entropies alone cannot tell dyadic from triadic, but for a linear distribution
+the subspaces behind the variables can. Each variable reveals a subspace of
+the source; joint entropies give the dimensions of their sums, and
+:func:`subspace_arrangement` gives those of their intersections. Triadic's
+three subspaces share a line (the copied bit) and dyadic's share nothing:
+
+.. ipython::
+
+   In [29]: subspace_arrangement(dyadic)[(0, 1, 2)], subspace_arrangement(triadic)[(0, 1, 2)]
+
 Limits
 ======
 
@@ -189,6 +266,7 @@ The exhaustive search grows factorially with alphabet size. It is intended for
 alphabets of up to about eight symbols and a handful of variables, and
 ``budget`` caps the number of combinations it will try. The other methods have
 no guarantee: a ``'best found'`` result is exact (check ``exact``), but a finer
-factorization may exist. The tolerance ``tol`` decides when a mutual
+factorization may exist. Group realizations are searched only for alphabets of
+at most six symbols, within ``budget`` labelings. The tolerance ``tol`` decides when a mutual
 information counts as zero; distributions with dyadic probabilities are exact,
 and others should be given a tolerance that reflects their precision.
