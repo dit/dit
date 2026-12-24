@@ -38,17 +38,14 @@ def test_bad_k():
         mixture_factorization(dyadic, 0)
 
 
-def test_strings():
+def test_strings(monkeypatch):
     """Tables and reprs."""
     f = mixture_factorization(giant_bit(3, 2), 2)
     assert "2 products" in str(f)
+    monkeypatch.setitem(ditParams, "repr.print", False)
     assert "MixtureFactorization" in repr(f)
-    old = ditParams["repr.print"]
-    ditParams["repr.print"] = True
-    try:
-        assert "2 products" in repr(f)
-    finally:
-        ditParams["repr.print"] = old
+    monkeypatch.setitem(ditParams, "repr.print", True)
+    assert "2 products" in repr(f)
 
 
 @pytest.mark.parametrize("dist", [dyadic, triadic])

@@ -63,14 +63,11 @@ def test_minimal_hypergraph_of_a_copy():
     assert all(len(e) == 2 for e in f.hypergraph())
 
 
-def test_strings():
+def test_strings(monkeypatch):
     """Tables and reprs."""
     f = loglinear_factorization(dyadic, PAIRS)
     assert "log-linear" in str(f)
+    monkeypatch.setitem(ditParams, "repr.print", False)
     assert "LogLinearFactorization" in repr(f)
-    old = ditParams["repr.print"]
-    ditParams["repr.print"] = True
-    try:
-        assert "log-linear" in repr(f)
-    finally:
-        ditParams["repr.print"] = old
+    monkeypatch.setitem(ditParams, "repr.print", True)
+    assert "log-linear" in repr(f)
