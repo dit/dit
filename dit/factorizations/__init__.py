@@ -17,6 +17,8 @@ code, a group code, or neither. :func:`loglinear_factorization`,
 :func:`mixture_factorization` and :func:`nonnegative_rank_bounds` cover the
 interaction and latent-variable families, and :func:`flattening_ranks` and
 :func:`fooling_set_bound` the tensor invariants of a support.
+:func:`network_factorization` fits networks of independent latent sources, and
+:func:`network_obstructions` certifies that none exists.
 """
 
 from .classify import factor_type
@@ -34,6 +36,7 @@ from .linear import local_function_rank, support_parity_checks
 from .loglinear import LogLinearFactorization, loglinear_factorization, minimal_hypergraph
 from .matroids import Matroid, named_matroid
 from .mixture import MixtureFactorization, RankBounds, mixture_factorization, nonnegative_rank_bounds
+from .network import NetworkFactorization, network_factorization, network_obstructions
 from .pareto import factorization_pareto
 from .result import Factor, Factorization
 from .subvariable import kronecker_defect, subvariable_factorization
@@ -46,6 +49,7 @@ __all__ = (
     "Matroid",
     "MatroidRepresentation",
     "MixtureFactorization",
+    "NetworkFactorization",
     "Polymatroid",
     "RankBounds",
     "count_grids",
@@ -66,6 +70,8 @@ __all__ = (
     "mixture_factorization",
     "multiplicative_partitions",
     "named_matroid",
+    "network_factorization",
+    "network_obstructions",
     "nonnegative_rank_bounds",
     "subspace_arrangement",
     "subvariable_factorization",
