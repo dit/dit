@@ -89,14 +89,11 @@ def test_bad_arguments():
         network_obstructions(dyadic, TRIANGLE, [0, 2, 2])
 
 
-def test_strings():
+def test_strings(monkeypatch):
     """Tables and reprs."""
     f = network_factorization(giant_bit(3, 2), [(0, 1, 2)], 2)
     assert "network" in str(f)
+    monkeypatch.setitem(ditParams, "repr.print", False)
     assert "NetworkFactorization" in repr(f)
-    old = ditParams["repr.print"]
-    ditParams["repr.print"] = True
-    try:
-        assert "network" in repr(f)
-    finally:
-        ditParams["repr.print"] = old
+    monkeypatch.setitem(ditParams, "repr.print", True)
+    assert "network" in repr(f)
