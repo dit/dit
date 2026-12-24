@@ -35,7 +35,7 @@ class _System:
         dist.make_sparse()
         self.dist = dist
         self.ctor = dist._outcome_ctor
-        outcomes = [tuple(o) for o in dist.outcomes]
+        outcomes = [o if isinstance(o, tuple) else (o,) for o in dist.outcomes]
         self.n = len(outcomes[0])
         self.probs = np.asarray(dist.pmf, dtype=float)
 

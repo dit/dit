@@ -26,13 +26,15 @@ Their entropy vectors are identical, but their factorizations are not.
 from itertools import permutations, product
 from math import prod
 
+import numpy as np
+
 from ..distribution import Distribution
 from ..exceptions import ditException
 from ._system import _System
 from .classify import _classify_micros
 from .grids import count_grids, grids
-from .independence import _finest_partition
 from .result import Factor, Factorization, _letters
+from .search import anneal, evaluate, meet_seeds, peel, seeded_options
 
 __all__ = (
     "kronecker_defect",
@@ -98,7 +100,7 @@ def _build(system, grid_choice, blocks, tol, status, kind="subvariable"):
     )
 
 
-def subvariable_factorization(dist, rvs=None, *, tol=1e-9, method="auto", budget=100_000):
+def subvariable_factorization(dist, rvs=None, *, tol=1e-9, method="auto", budget=100_000, rng=None):
     """
     The finest exact sub-variable factorization of a distribution.
 
@@ -120,22 +122,50 @@ def subvariable_factorization(dist, rvs=None, *, tol=1e-9, method="auto", budget
     tol : float
         Mutual informations of at most `tol` bits are treated as zero.
     method : str
-        ``'exhaustive'`` searches every combination of splits, and fails if
-        there are more than `budget` of them. ``'auto'`` currently does the
-        same.
+        How to search:
+
+        ``'exhaustive'``
+            Every combination of splits; fails if there are more than
+            `budget` of them. The result is ``'certified finest'``: no
+            relabeling of the variables admits more independent factors.
+        ``'seeded'``
+            Only the splits that expose the Gács–Körner meets of the variable
+            subsets (see :mod:`dit.factorizations.search`); fails if there are
+            more than `budget` combinations of those.
+        ``'anneal'``
+            A stochastic local search with `budget` proposals, which works
+            even when the splits are too numerous to enumerate.
+        ``'auto'``
+            Exhaustive within the budget, otherwise seeded within the budget,
+            otherwise annealing.
+
+        Only the exhaustive search certifies its answer; the others report
+        ``'best found'``.
     budget : int
-        The maximum number of combinations of splits to search.
+        The maximum number of combinations of splits to search, or of
+        annealing proposals.
+    rng : np.random.Generator, int, None
+        The randomness for annealing.
 
     Returns
     -------
     factorization : Factorization
-        The factorization. Its ``status`` is ``'certified finest'``: no
-        relabeling of the variables admits more independent factors.
+        The factorization, with ``status`` ``'certified finest'`` or
+        ``'best found'``.
 
     Raises
     ------
     ditException
-        If the search would exceed `budget`, or `method` is unknown.
+        If an exhaustive or seeded search would exceed `budget`, or `method`
+        is unknown.
+
+    Notes
+    -----
+    With ``tol > 0`` the factors are only approximately independent; the
+    result's ``defect`` is the exact total correlation among them, and
+    ``exact`` reports whether it is within the tolerance. For the trade-off
+    between the number of factors and the defect, see
+    :func:`factorization_pareto`.
 
     Examples
     --------
@@ -149,31 +179,67 @@ def subvariable_factorization(dist, rvs=None, *, tol=1e-9, method="auto", budget
     >>> f.types(), f.hypergraph()
     (['wire', 'wire', 'wire'], [(0, 1), (0, 2), (1, 2)])
     """
-    if method not in ("auto", "exhaustive"):
-        msg = f"Unknown method {method!r}; expected 'auto' or 'exhaustive'."
+    methods = ("auto", "exhaustive", "seeded", "anneal")
+    if method not in methods:
+        msg = f"Unknown method {method!r}; expected one of {methods}."
         raise ditException(msg)
 
     system = _System(dist, rvs)
     total = prod(count_grids(d) for d in system.sizes)
-    if total > budget:
+    if method == "exhaustive" and total > budget:
         msg = (
             f"An exhaustive search needs {total} combinations of alphabet splits, more than the budget of {budget}. "
-            "Raise `budget`, or coalesce or restrict the variables with `rvs`."
+            "Raise `budget`, use method='seeded' or 'anneal', or coalesce or restrict the variables with `rvs`."
         )
         raise ditException(msg)
 
-    options = [grids(d) for d in system.sizes]
+    if method in ("auto", "exhaustive") and total <= budget:
+        choice, blocks = _search(system, [grids(d) for d in system.sizes], tol)
+        return _finish(system, choice, blocks, tol, "certified finest")
 
-    def candidate(choice):
-        micros = [(v, values) for v, grid in enumerate(choice) for values in grid]
-        blocks = _finest_partition(len(micros), lambda S: system.entropy([micros[i] for i in S]), tol)
-        largest = max((system.entropy([micros[i] for i in b]) for b in blocks), default=0.0)
-        return (-len(blocks), round(largest, 9), len(micros)), choice, blocks
+    if method in ("auto", "seeded"):
 
-    # min keeps the first of equal scores, so ties go to enumeration order
-    _, choice, blocks = min((candidate(c) for c in product(*options)), key=lambda item: item[0])
+        def small(outcomes, probs, sizes):
+            sub = _System(Distribution(outcomes, probs))
+            if sub.sizes != list(sizes):  # pragma: no cover (peeling keeps every symbol)
+                return None
+            options = _small_options(sub, budget)
+            return None if options is None else list(_search(sub, options, tol)[0])
+
+        rows = [tuple(int(s) for s in row) for row in system.symbols]
+        choice = peel(rows, list(system.probs), system.sizes, tol, budget, small)
+        if choice is not None:
+            _, blocks = evaluate(system, choice, tol)
+            return _finish(system, choice, blocks, tol, "best found")
+        if method == "seeded":
+            msg = f"Neither peeling meets nor the seeded search fits within the budget of {budget}."
+            raise ditException(msg)
+
+    choice, _, blocks = anneal(system, tol, budget, np.random.default_rng(rng))
+    return _finish(system, choice, blocks, tol, "best found")
+
+
+def _small_options(system, budget):
+    """Every grid if that fits the budget, else the seeded grids if those fit, else None."""
+    if prod(count_grids(d) for d in system.sizes) <= budget:
+        return [grids(d) for d in system.sizes]
+    if any(count_grids(d) > budget for d in system.sizes):
+        return None
+    options = seeded_options(system, meet_seeds(system))
+    return options if prod(len(o) for o in options) <= budget else None
+
+
+def _search(system, options, tol):
+    """The best combination of grids among `options`; ties go to enumeration order."""
+    best = min(((evaluate(system, c, tol), c) for c in product(*options)), key=lambda item: item[0][0])
+    (_, blocks), choice = best
+    return choice, blocks
+
+
+def _finish(system, choice, blocks, tol, status):
+    """Build the result from flattened block indices."""
     ids = [(v, j) for v, grid in enumerate(choice) for j in range(len(grid))]
-    return _build(system, list(choice), [[ids[i] for i in b] for b in blocks], tol, "certified finest")
+    return _build(system, list(choice), [[ids[i] for i in b] for b in blocks], tol, status)
 
 
 def _slot_options(d, slots):
