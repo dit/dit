@@ -99,7 +99,7 @@ docs = [
     "hypothesis",
     "ipython",
     "nbconvert",
-    "sphinx",
+    "sphinx>=8.2",
     "sphinx-reredirects",
     "sphinx-rtd-theme",
     "sphinxcontrib-bibtex",
