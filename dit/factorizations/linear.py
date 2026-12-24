@@ -52,6 +52,29 @@ def _rref(matrix, q):
     return M, pivots
 
 
+def _rank(matrix, q):
+    """The rank of a matrix over GF(q)."""
+    M = np.asarray(matrix, dtype=np.int64)
+    if M.size == 0:
+        return 0
+    return len(_rref(M, q)[1])
+
+
+def _nullspace(matrix, q):
+    """A basis (as rows) of the right nullspace of a matrix over GF(q)."""
+    M = np.asarray(matrix, dtype=np.int64)
+    cols = M.shape[1]
+    R, pivots = _rref(M, q) if M.shape[0] else (M, [])
+    basis = []
+    for f in (c for c in range(cols) if c not in pivots):
+        vector = np.zeros(cols, dtype=np.int64)
+        vector[f] = 1
+        for row, p in enumerate(pivots):
+            vector[p] = (-R[row, f]) % q
+        basis.append(vector)
+    return np.array(basis, dtype=np.int64).reshape(len(basis), cols)
+
+
 def _local_matrix(dist, rvs, q):
     if not _is_prime(q):
         msg = f"q must be prime, not {q}."
@@ -129,13 +152,4 @@ def support_parity_checks(dist, rvs=None, q=2):
     [5, 6]
     """
     _, keys, M = _local_matrix(dist, rvs, q)
-    R, pivots = _rref(M.T, q)
-    free = [c for c in range(R.shape[1]) if c not in pivots]
-    checks = []
-    for f in free:
-        vector = np.zeros(R.shape[1], dtype=np.int64)
-        vector[f] = 1
-        for row, p in enumerate(pivots):
-            vector[p] = (-R[row, f]) % q
-        checks.append({keys[i]: int(c) for i, c in enumerate(vector) if c})
-    return checks
+    return [{keys[i]: int(c) for i, c in enumerate(vector) if c} for vector in _nullspace(M.T, q)]
