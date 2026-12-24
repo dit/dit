@@ -290,6 +290,24 @@ both need all eight points of their supports.
 
    In [32]: nonnegative_rank_bounds(dyadic), nonnegative_rank_bounds(triadic)
 
+**Networks.** Independent hidden sources, each feeding a set of variables,
+generalize both mixtures (one source on everything) and sub-variable
+factorizations (each variable a deterministic function of its sources).
+:func:`network_factorization` fits a network by expectation-maximization, which
+can only demonstrate compatibility. :func:`network_obstructions` proves
+incompatibility: a common part of a set of variables can only be carried by
+sources that feed all of them. Dyadic is a triangle network of three bits;
+triadic's one-bit common part rules the triangle out entirely, at any bond
+dimension:
+
+.. ipython::
+
+   In [35]: triangle = [(0, 1), (0, 2), (1, 2)]
+
+   In [36]: network_factorization(dyadic, triangle, 2).exact
+
+   In [37]: network_obstructions(triadic, triangle)
+
 **Tensors.** The support of a distribution is a 0/1 tensor, and
 :func:`flattening_ranks` and :func:`fooling_set_bound` are its cheapest rank
 invariants; for both examples they are 4, 4, 4 and 8. The finer ranks do
