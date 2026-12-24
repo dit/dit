@@ -259,6 +259,60 @@ three subspaces share a line (the copied bit) and dyadic's share nothing:
 
    In [29]: subspace_arrangement(dyadic)[(0, 1, 2)], subspace_arrangement(triadic)[(0, 1, 2)]
 
+Other families
+==============
+
+Sub-variable factorizations split a distribution into independent sources.
+Three other families describe it in other terms, and dyadic and triadic sort
+differently in each.
+
+**Interactions.** A hypergraph defines the log-linear model
+:math:`p(x) \propto \prod_e \phi_e(x_e)`. :func:`loglinear_factorization`
+projects onto it (the maximum entropy distribution with the same marginals on
+every edge), and :func:`minimal_hypergraph` finds a smallest exact model. Dyadic
+is exactly pairwise; triadic needs the three-way edge, and its pairwise model
+misses one bit, its third-order connected information:
+
+.. ipython::
+
+   In [30]: minimal_hypergraph(dyadic).hypergraph(), minimal_hypergraph(triadic).hypergraph()
+
+   In [31]: loglinear_factorization(triadic, [(0, 1), (0, 2), (1, 2)]).defect
+
+**Latent variables.** A mixture of :math:`k` product distributions is a
+nonnegative CP decomposition, and the fewest components that suffice is the
+nonnegative rank. :func:`mixture_factorization` fits one by
+expectation-maximization, and :func:`nonnegative_rank_bounds` brackets the rank
+between combinatorial lower bounds and exact fits. Here the two examples agree:
+both need all eight points of their supports.
+
+.. ipython::
+
+   In [32]: nonnegative_rank_bounds(dyadic), nonnegative_rank_bounds(triadic)
+
+**Tensors.** The support of a distribution is a 0/1 tensor, and
+:func:`flattening_ranks` and :func:`fooling_set_bound` are its cheapest rank
+invariants; for both examples they are 4, 4, 4 and 8. The finer ranks do
+differ. :meth:`Factorization.hypergraph_weights` reads a factorization as a
+weighted hypergraph of unit tensors:
+
+.. ipython::
+
+   In [33]: subvariable_factorization(dyadic).hypergraph_weights()
+
+   In [34]: subvariable_factorization(triadic).hypergraph_weights()
+
+Dyadic's support is the triangle, which is the tensor of :math:`2 \times 2`
+matrix multiplication: its tensor rank and border rank are both 7, and its
+asymptotic rank is :math:`2^\omega`, with :math:`\omega` the exponent of matrix
+multiplication. Over the complex numbers the parity factor is equivalent to a
+unit tensor (a Fourier transform on each part turns the XOR table into a
+diagonal one), so triadic's support is the unit tensor of size 4, with every
+rank equal to 4. Over :math:`\mathbb{F}_2` that equivalence fails, so these
+tensor classes depend on the field, while the factorizations do not. dit
+computes none of these finer ranks; they are hard or not known to be
+computable.
+
 Limits
 ======
 
