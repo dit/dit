@@ -185,7 +185,7 @@ section of the `documentation <https://docs.dit.io>`__.
    information · frustration (order-k and pairwise) · transmission · DeWeese mutual informations ·
    cross mutual informations · union information · Quax synergy · synergistic disclosure (and its
    modified and backbone variants) · logarithmic decomposition · :math:`\Delta^k` / :math:`\Gamma^k` ·
-   TSE complexity · α-synergy information spectra
+   TSE complexity · α-synergy information spectra · assisted omniscience
 
 `Common informations <https://docs.dit.io/en/latest/measures/common_informations/common_informations.html>`__
    Gács–Körner · stochastic Gács–Körner · Wyner · exact · functional · MSS · Kamath–Anantharam
