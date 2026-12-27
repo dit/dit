@@ -11,8 +11,8 @@ Markov-order tests and selection, surrogate and bootstrap generators, and
 k-nearest-neighbor / Kraskov–Stögbauer–Grassberger estimators for differential
 entropy and total correlation.
 
-The kNN / KSG implementations optionally use ``scikit-learn`` (installed
-with the ``dit[optional]`` extra) when it is available.
+The kNN / KSG implementations use scipy's kd-tree and run their neighbor
+queries on all CPU cores.
 
 Every randomized function takes a ``prng`` argument: ``None`` (draw from
 ``dit.math.prng``), an integer seed, a :class:`numpy.random.Generator`, or a

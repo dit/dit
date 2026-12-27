@@ -76,11 +76,7 @@ def test_cmi_knn1(means, stds, rho):
 
 
 def test_total_correlation_ksg_scipy_unconditioned():
-    """The scipy backend recovers the MI of a correlated bivariate normal.
-
-    ``total_correlation_ksg`` binds to the sklearn backend when it is
-    installed, so exercise the scipy implementation directly.
-    """
+    """The scipy backend (the default) recovers the MI of a correlated bivariate normal."""
     rng = np.random.RandomState(0)
     rho = 0.6
     cov = [[1.0, rho], [rho, 1.0]]
@@ -98,6 +94,17 @@ def test_total_correlation_ksg_scipy_conditioned():
     cmi = _total_correlation_ksg_scipy(data, [[0], [1]], [2])
     assert np.isfinite(cmi)
     assert cmi == pytest.approx(-np.log2(1 - rho**2) / 2, abs=1.5e-1)
+
+
+@pytest.mark.parametrize("crvs", [None, [2]])
+def test_total_correlation_ksg_backends_agree(crvs):
+    """The scipy and scikit-learn backends count the same neighbors."""
+    pytest.importorskip("sklearn")
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(2000, 3))
+    data[:, 1] += data[:, 0]
+    scipy_tc = _total_correlation_ksg_scipy(data, [[0], [1]], crvs, rng=1)
+    assert scipy_tc == pytest.approx(_total_correlation_ksg_sklearn(data, [[0], [1]], crvs, rng=1), abs=1e-12)
 
 
 def test_knn_prng_reproducible():
