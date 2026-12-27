@@ -4,6 +4,7 @@ measures and others are more distantly related.
 """
 
 from .alpha_synergy import *
+from .assisted_omniscience import *
 from .caekl_mutual_information import *
 from .cohesion import *
 from .coinformation import *

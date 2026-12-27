@@ -464,6 +464,7 @@ where :math:`R_{CO}^{\mathcal{A}}` is the minimum rate of communication for omni
 ``dit`` solves this linear program directly, so the cost grows as :math:`2^{|\mathcal{M}|}`.
 If some terminals are compromised, revealing :math:`X_\mathcal{D}` to the eavesdropper while still cooperating, the private key capacity is the same expression with every entropy conditioned on :math:`X_\mathcal{D}`; pass those variables as ``crvs``.
 When :math:`\mathcal{A} = \mathcal{M}`, the capacity is the :ref:`caekl_mutual_information`.
+If instead a helper who sees every :math:`X_j` does all the talking, the one-shot, zero-error version of omniscience is the :ref:`assisted_omniscience`.
 
 Helpers can create key where none existed. If Alice and Bob hold independent uniform bits and a helper holds their ``xor``, Alice and Bob alone share nothing, but after the helper announces its bit they share one secret bit:
 

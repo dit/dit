@@ -89,3 +89,4 @@ These measures quantify other aspects of a joint distribution.
    alpha_synergy
    transmission
    cross_mutual_information
+   assisted_omniscience
