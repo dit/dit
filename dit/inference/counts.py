@@ -1,141 +1,35 @@
 """
-Non-cython methods for getting counts and distributions from data.
+Counts and distributions of the words in sequences of samples.
 """
 
 import contextlib
-from collections import Counter
 
 import numpy as np
-from boltons.iterutils import windowed_iter
 
-from ._symbols import is_trials
+from ._symbols import dense_codes, standardize_trials, word_codes, word_counts
 
 __all__ = (
-    "counts_from_data",
     "distribution_from_data",
     "get_counts",
 )
 
 
-try:  # cython
-    from .pycounts import counts_from_data, distribution_from_data
-
-except ImportError:  # no cython
-    from collections import defaultdict
-    from itertools import product
-
-    def counts_from_data(data, hLength, fLength, marginals=True, alphabet=None, standardize=True):
-        """
-        Returns conditional counts from `data`.
-
-        To obtain counts for joint distribution only, use fLength=0.
-
-        Parameters
-        ----------
-        data : NumPy array
-            The data used to calculate morphs. Note: `data` cannot be a generator.
-            Also, if standardize is True, then data can be any indexable iterable,
-            such as a list or tuple.
-        hLength : int
-            The maxmimum history word length used to calculate morphs.
-        fLength : int
-            The length of future words that defines the morph.
-        marginals : bool
-            If True, then the morphs for all histories words from L=0 to L=hLength
-            are calculated.  If False, only histories of length L=hLength are
-            calculated.
-        alphabet : list
-            The alphabet to use when creating the morphs. If `None`, then one is
-            obtained from `data`. If not `None`, then the provided alphabet
-            supplements what appears in the data.  So the data is always scanned
-            through in order to get the proper alphabet.
-        standardize : bool
-            The algorithm requires that the symbols in data be standardized to
-            a canonical alphabet consisting of integers from 0 to k-1, where k
-            is the alphabet size.  If `data` is already standard, then an extra
-            pass through the data can be avoided by setting `standardize` to
-            `False`, but note: if `standardize` is False, then data MUST be a
-            NumPy array.
-
-
-        Returns
-        -------
-        histories : list
-            A list of observed histories, corresponding to the rows in `cCounts`.
-        cCounts : NumPy array
-            A NumPy array representing conditional counts. The rows correspond to
-            the observed histories, so this is sparse. The number of rows in this
-            array cannot be known in advance, but the number of columns will be
-            equal to the alphabet size raised to the `fLength` power.
-        hCounts : NumPy array
-            A 1D array representing the count of each history word.
-        alphabet : tuple
-            The ordered tuple representing the alphabet of the data. If `None`,
-            the one is created from the data.
-
-
-        Notes
-        -----
-        This requires three complete passes through the data. One to obtain
-        the full alphabet. Another to standardize the data.  A final pass to
-        obtain the counts.
-
-        This is implemented densely.  So during the course of the algorithm,
-        we work with a large array containing a row for each possible history.
-        Only the rows corresponding to observed histories are returned.
-
-        """
-        with contextlib.suppress(TypeError):
-            data = list(map(tuple, data))
-        counts = Counter(windowed_iter(data, hLength + fLength))
-        cond_counts = defaultdict(lambda: defaultdict(int))
-        for word, count in counts.items():
-            cond_counts[word[:hLength]][word[hLength:]] += count
-
-        histories = sorted(counts.keys())
-        alphabet = set(alphabet) if alphabet is not None else set()
-        alphabet = tuple(sorted(alphabet.union(*[set(hist) for hist in histories])))
-
-        cCounts = np.empty((len(histories), len(alphabet) ** fLength))
-        for i, hist in enumerate(histories):
-            for j, future in enumerate(product(alphabet, repeat=fLength)):
-                cCounts[i, j] = cond_counts[hist][future]
-
-        hCounts = cCounts.sum(axis=1)
-
-        return histories, cCounts, hCounts, alphabet
-
-    def distribution_from_data(d, L, trim=True, base=None):
-        """
-        Returns a distribution over words of length `L` from `d`.
-
-        The returned distribution is the naive estimate of the distribution,
-        which assigns probabilities equal to the number of times a particular
-        word appeared in the data divided by the total number of times a word
-        could have appeared in the data.
-
-        Roughly, it corresponds to the stationary distribution of a maximum
-        likelihood estimate of the transition matrix of an (L-1)th order Markov
-        chain.
-
-        Parameters
-        ----------
-        d : list
-            A list of symbols to be converted into a distribution.
-        L : integer
-            The length of the words for the distribution.
-        trim : bool
-            If true, then words with zero probability are trimmed from the
-            distribution.
-        base : int or string
-            The desired base of the returned distribution. If `None`, then the
-            value of `dit.ditParams['base']` is used.
-
-        """
-        d = np.asarray(d)
-        d = d.tolist() if d.ndim == 1 else [tuple(row) for row in d]
-        alphabet = tuple(sorted(set(d)))
-        return _distribution_from_word_counts(Counter(windowed_iter(d, L)), alphabet, L, trim, base)
+def _observed_words(trials, L, M):
+    """
+    The distinct overlapping length-`L` words of standardized `trials`, as tuples
+    of codes, and how often each occurs.
+    """
+    ids = word_codes(trials, L, M)
+    codes, _ = dense_codes(ids)
+    counts = np.bincount(codes)
+    first = np.full(len(counts), len(codes))
+    np.minimum.at(first, codes, np.arange(len(codes)))
+    # window g of the concatenation is window g - offsets[t] of the trial t that owns it
+    offsets = np.cumsum([0] + [max(len(t) - L + 1, 0) for t in trials])
+    owners = np.searchsorted(offsets, first, side="right") - 1
+    starts = first - offsets[owners]
+    words = [tuple(trials[t][s : s + L].tolist()) for t, s in zip(owners, starts, strict=True)]
+    return words, counts
 
 
 def _distribution_from_word_counts(word_counts, alphabet, L, trim, base):
@@ -190,9 +84,6 @@ def _distribution_from_word_counts(word_counts, alphabet, L, trim, base):
     return dist
 
 
-_distribution_from_sequence = distribution_from_data
-
-
 def distribution_from_data(d, L, trim=True, base=None):
     """
     Returns a distribution over words of length `L` from `d`.
@@ -231,17 +122,10 @@ def distribution_from_data(d, L, trim=True, base=None):
     :func:`~dit.inference.conditional_entropy_rate`), which never build a
     distribution.
     """
-    if not is_trials(d):
-        return _distribution_from_sequence(d, L, trim=trim, base=base)
-    trials = []
-    for t in d:
-        t = np.asarray(t)
-        trials.append(t.tolist() if t.ndim == 1 else [tuple(row) for row in t])
-    alphabet = tuple(sorted(set().union(*map(set, trials))))
-    word_counts = Counter()
-    for t in trials:
-        word_counts.update(windowed_iter(t, L))
-    return _distribution_from_word_counts(word_counts, alphabet, L, trim, base)
+    trials, alphabet = standardize_trials(d)
+    words, counts = _observed_words(trials, L, len(alphabet))
+    word_counts = {tuple(alphabet[c] for c in w): n for w, n in zip(words, counts.tolist(), strict=True)}
+    return _distribution_from_word_counts(word_counts, tuple(alphabet), L, trim, base)
 
 
 def get_counts(data, length):
@@ -250,17 +134,16 @@ def get_counts(data, length):
 
     Parameters
     ----------
-    data : iterable
-        The sequence of samples
+    data : iterable or Trials
+        The sequence of samples, or independent :class:`~dit.inference.Trials`
+        (words never span two trials).
     length : int
         The length to group samples into.
 
     Returns
     -------
     counts : np.array
-        Array with the count values.
+        The count of each observed word, in lexicographic order of the words.
     """
-    hists, _, counts, _ = counts_from_data(data, length, 0)
-    mask = np.array([len(h) == length for h in hists])
-    counts = counts[mask]
-    return counts
+    trials, alphabet = standardize_trials(data)
+    return word_counts(trials, length, len(alphabet))

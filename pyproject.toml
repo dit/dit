@@ -165,7 +165,6 @@ filterwarnings = [
 branch = true
 source = ["dit"]
 omit = [
-    "dit/inference/pycounts*",
     # don't include tests
     "*/tests/*",
     # this is just convenience imports
@@ -287,7 +286,6 @@ allowed-unresolved-imports = [
     "colorama.**",
     "pltable.**",
     # Cython compiled extensions (may not be built)
-    "dit.inference.pycounts.**",
     "dit.math._samplediscrete.**",
 ]
 
