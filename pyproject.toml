@@ -153,7 +153,6 @@ addopts = [
 markers = [
     "slow: mark that the test may take several minutes to complete. Excluded by default.",
     "very_slow: mark that the test is extremely slow (e.g. torch optimization backend). Excluded by default.",
-    "cython: mark that a test requires cython compiled extensions.",
 ]
 filterwarnings = [
     "ignore::pytest.PytestUnknownMarkWarning",
@@ -165,7 +164,6 @@ filterwarnings = [
 branch = true
 source = ["dit"]
 omit = [
-    "dit/inference/pycounts*",
     # don't include tests
     "*/tests/*",
     # this is just convenience imports
@@ -286,9 +284,6 @@ allowed-unresolved-imports = [
     "pint.**",
     "colorama.**",
     "pltable.**",
-    # Cython compiled extensions (may not be built)
-    "dit.inference.pycounts.**",
-    "dit.math._samplediscrete.**",
 ]
 
 [tool.ty.rules]

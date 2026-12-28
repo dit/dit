@@ -2,6 +2,8 @@
 Some estimators based on estimating local densities using k-nearest neighbors.
 """
 
+import contextlib
+
 import numpy as np
 from scipy.spatial import cKDTree  # type: ignore[attr-defined]
 from scipy.special import digamma, gammaln
@@ -82,7 +84,7 @@ def differential_entropy_knn(data, rvs=None, k=4, noise=1e-10, rng=None):
 
     tree = cKDTree(data[:, rvs])
 
-    epsilons = tree.query(data[:, rvs], k + 1, p=np.inf)[0][:, -1]
+    epsilons = tree.query(data[:, rvs], k + 1, p=np.inf, workers=-1)[0][:, -1]
 
     h = digamma(len(data)) - digamma(k) + d * (np.log(2) + np.log(epsilons).mean())
 
@@ -126,7 +128,7 @@ def cross_entropy_knn(x, y, k=4, noise=1e-10, rng=None):
     """
     rng = as_generator(rng)
     x, y = _fuzz(_as_samples(x), noise, rng), _fuzz(_as_samples(y), noise, rng)
-    nu = cKDTree(y).query(x, k, p=np.inf)[0]
+    nu = cKDTree(y).query(x, k, p=np.inf, workers=-1)[0]
     nu = nu if nu.ndim == 1 else nu[:, -1]
     d = x.shape[1]
     h = digamma(len(y)) - digamma(k) + d * (np.log(2) + np.log(nu).mean())
@@ -163,8 +165,8 @@ def kullback_leibler_divergence_knn(x, y, k=4, noise=1e-10, rng=None):
     """
     rng = as_generator(rng)
     x, y = _fuzz(_as_samples(x), noise, rng), _fuzz(_as_samples(y), noise, rng)
-    rho = cKDTree(x).query(x, k + 1, p=np.inf)[0][:, -1]
-    nu = cKDTree(y).query(x, k, p=np.inf)[0]
+    rho = cKDTree(x).query(x, k + 1, p=np.inf, workers=-1)[0][:, -1]
+    nu = cKDTree(y).query(x, k, p=np.inf, workers=-1)[0]
     nu = nu if nu.ndim == 1 else nu[:, -1]
     d = x.shape[1]
     dkl = d * np.log(nu / rho).mean() + digamma(len(y)) - digamma(len(x))
@@ -213,7 +215,7 @@ def _renyi_information(data, order, k, noise, rng):
         raise ValueError("The estimator needs `order` < `k` + 1.")
     data = _fuzz(_as_samples(data), noise, rng)
     N, d = data.shape
-    rho = cKDTree(data).query(data, k + 1, p=np.inf)[0][:, -1]
+    rho = cKDTree(data).query(data, k + 1, p=np.inf, workers=-1)[0][:, -1]
     # zeta_i = (N - 1) C_k V_d rho_i^d with C_k = (Gamma(k) / Gamma(k + 1 - q))^(1 / (1 - q)), V_d = 2^d
     log_zeta = np.log(N - 1) + (gammaln(k) - gammaln(k + 1 - order)) / (1 - order) + d * np.log(2) + d * np.log(rho)
     return np.exp((1 - order) * log_zeta).mean()
@@ -317,14 +319,14 @@ def mutual_information_mixed_ksg(x, y, k=5):
         raise ValueError("`k` must be smaller than the number of samples.")
     N = len(x)
     xy = np.hstack([x, y])
-    rho = cKDTree(xy).query(xy, k + 1, p=np.inf)[0][:, -1]
+    rho = cKDTree(xy).query(xy, k + 1, p=np.inf, workers=-1)[0][:, -1]
     ties = rho == 0
     radius = np.where(ties, 1e-15, rho - 1e-15)
-    n_x = cKDTree(x).query_ball_point(x, radius, p=np.inf, return_length=True)
-    n_y = cKDTree(y).query_ball_point(y, radius, p=np.inf, return_length=True)
+    n_x = cKDTree(x).query_ball_point(x, radius, p=np.inf, return_length=True, workers=-1)
+    n_y = cKDTree(y).query_ball_point(y, radius, p=np.inf, return_length=True, workers=-1)
     k_tilde = np.full(N, float(k))
     if ties.any():
-        k_tilde[ties] = cKDTree(xy).query_ball_point(xy[ties], 1e-15, p=np.inf, return_length=True)
+        k_tilde[ties] = cKDTree(xy).query_ball_point(xy[ties], 1e-15, p=np.inf, return_length=True, workers=-1)
     mi = np.mean(digamma(k_tilde) + np.log(N) - digamma(n_x) - digamma(n_y))
     return mi / np.log(2)
 
@@ -376,13 +378,13 @@ def _total_correlation_ksg_scipy(data, rvs, crvs=None, k=4, noise=1e-10, rng=Non
     tree = cKDTree(data[:, all_rvs])
     tree_rvs = [cKDTree(data[:, rv]) for rv in rvs]
 
-    epsilons = tree.query(data[:, all_rvs], k + 1, p=np.inf)[0][:, -1]  # k+1 because of self
+    epsilons = tree.query(data[:, all_rvs], k + 1, p=np.inf, workers=-1)[0][:, -1]  # k+1 because of self
     # Marginal counts are of points strictly closer than epsilon (Kraskov et al.; Frenzel
     # and Pompe); the k-th neighbor itself lies on the boundary in some subspace.
     radii = np.nextafter(epsilons, 0)
 
     n_rvs = [
-        t.query_ball_point(data[:, rv], radii, p=np.inf, return_length=True)
+        t.query_ball_point(data[:, rv], radii, p=np.inf, return_length=True, workers=-1)
         for rv, t in zip(rvs, tree_rvs, strict=True)
     ]
 
@@ -394,7 +396,7 @@ def _total_correlation_ksg_scipy(data, rvs, crvs=None, k=4, noise=1e-10, rng=Non
 
     if crvs:
         tree_crvs = cKDTree(data[:, crvs])
-        n_crvs = tree_crvs.query_ball_point(data[:, crvs], radii, p=np.inf, return_length=True)
+        n_crvs = tree_crvs.query_ball_point(data[:, crvs], radii, p=np.inf, return_length=True, workers=-1)
         h_crvs = -digamma(n_crvs).mean()
     else:
         h_rvs = [h_rv + digamma_N + d * (log_2 - log_epsilons).mean() for h_rv, d in zip(h_rvs, d_rvs, strict=True)]
@@ -482,9 +484,8 @@ def _total_correlation_ksg_sklearn(data, rvs, crvs=None, k=4, noise=1e-10, rng=N
     return tc / log_2
 
 
-try:
+with contextlib.suppress(ImportError):
     from sklearn.neighbors import KDTree
 
-    total_correlation_ksg = _total_correlation_ksg_sklearn
-except ImportError:
-    total_correlation_ksg = _total_correlation_ksg_scipy
+# scipy's queries run on every core, so it is faster than scikit-learn's KDTree.
+total_correlation_ksg = _total_correlation_ksg_scipy

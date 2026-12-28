@@ -436,17 +436,5 @@ def annulus2(pmf, rmin, rmax, size=None, rng=None):
     return samples
 
 
-# Load the cython function if possible
-try:  # pragma: no cover
-    from ._samplediscrete import sample as _sample_discrete__cython
-
-    _sample = _sample_discrete__cython
-except ImportError:  # pragma: no cover
-    _sample = _sample_discrete__python
-
-try:  # pragma: no cover
-    from ._samplediscrete import samples as _samples_discrete__cython
-
-    _samples = _samples_discrete__cython
-except ImportError:  # pragma: no cover
-    _samples = _samples_discrete__python
+_sample = _sample_discrete__python
+_samples = _samples_discrete__python

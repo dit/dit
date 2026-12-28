@@ -102,8 +102,8 @@ Extra           Provides
                 tables), PLTable (double- instead of single-line table borders when
                 ``dit.ditParams['text.font'] = 'linechar'``), numdifftools (numerical
                 gradients/Hessians), pint (units), pycddlib-standalone + pypoman
-                (polytope vertex enumeration), scikit-learn (fast nearest-neighbor
-                estimators)
+                (polytope vertex enumeration), scikit-learn (an alternative
+                nearest-neighbor backend)
 ``jax``         JAX optimization backend with autodiff (jax, jaxlib, optimistix, slsqp-jax)
 ``torch``       PyTorch optimization backend with autodiff and GPU support
 ``pytensor``    PyTensor optimization backend with autodiff

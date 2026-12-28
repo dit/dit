@@ -11,7 +11,7 @@ from scipy.special import digamma, gammaln, polygamma
 from ..other.renyi_entropy import _renyi_entropy_pmf
 from ..utils.deprecation import renamed_kwarg
 from ._advanced_estimators import _bub, _panzeri_treves, _pym, _quadratic_extrapolation, _unseen, _wu_yang
-from ._symbols import check_sampling, standardize_trials, word_counts
+from ._symbols import check_sampling, dense_codes, fits_dense, standardize_trials, word_counts
 from .counts import get_counts
 
 __all__ = (
@@ -178,20 +178,17 @@ def _nsb(counts, N, K=None):
     log_beta = np.linspace(-12.0, 8.0, 4001)
     beta = np.exp(log_beta)
     Kb = K * beta
+    # sums over outcomes depend only on the distinct counts and their multiplicities
+    values, mult = np.unique(counts, return_counts=True)
+    shifted = values[:, None] + beta[None, :]
     # log evidence p(counts | beta), up to a constant
-    log_evidence = (
-        gammaln(Kb)
-        - gammaln(N + Kb)
-        + np.sum(gammaln(counts[:, None] + beta[None, :]), axis=0)
-        - len(counts) * gammaln(beta)
-    )
+    log_evidence = gammaln(Kb) - gammaln(N + Kb) + mult @ gammaln(shifted) - len(counts) * gammaln(beta)
     # d E[H | beta] / d beta, so that the implied prior on H is uniform
     log_prior = np.log(K * polygamma(1, Kb + 1) - polygamma(1, beta + 1))
     log_w = log_evidence + log_prior + log_beta  # d beta = beta d log beta
     w = np.exp(log_w - log_w.max())
     posterior_mean = digamma(N + Kb + 1) - (
-        np.sum((counts[:, None] + beta[None, :]) * digamma(counts[:, None] + beta[None, :] + 1), axis=0)
-        + unseen * beta * digamma(beta + 1)
+        mult @ (shifted * digamma(shifted + 1)) + unseen * beta * digamma(beta + 1)
     ) / (N + Kb)
     return float(np.sum(w * posterior_mean) / np.sum(w))
 
@@ -368,17 +365,23 @@ def _jackknife(estimator):
 def _jackknife_parts(estimator, counts, N, K):
     """
     The jackknifed estimate (nats) and the jackknife variance (nats squared).
+
+    Estimators depend on the counts only as a multiset, so removing a sample of any
+    outcome seen `n` times gives the same estimate: one is computed per distinct
+    count, weighted by the number of samples it stands for.
     """
     if N < 2:
         return estimator(counts, N, K), 0.0
-    loo = np.empty(len(counts))
-    for i in range(len(counts)):
+    values, first, mult = np.unique(counts, return_index=True, return_counts=True)
+    loo = np.empty(len(values))
+    for i, j in enumerate(first):
         reduced = counts.copy()
-        reduced[i] -= 1
+        reduced[j] -= 1
         loo[i] = estimator(reduced[reduced > 0], N - 1, K)
-    mean = np.sum(counts * loo) / N
+    weights = mult * values
+    mean = np.sum(weights * loo) / N
     estimate = N * estimator(counts, N, K) - (N - 1) * mean
-    variance = (N - 1) / N * np.sum(counts * (loo - mean) ** 2)
+    variance = (N - 1) / N * np.sum(weights * (loo - mean) ** 2)
     return estimate, variance
 
 
@@ -790,43 +793,52 @@ def lz_entropy_rate(data):
 
 def _dense(values):
     """
-    Integer codes ``0..K-1`` for a 1D array of labels, or for the rows of a 2D array.
+    Integer codes ``0..K-1`` for a 1D array of labels, or for the rows of a 2D array,
+    ranked in (lexicographic) order of the labels.
     """
     values = np.asarray(values)
-    if values.ndim > 1:
-        _, inverse = np.unique(values, axis=0, return_inverse=True)
-    else:
-        _, inverse = np.unique(values, return_inverse=True)
-    return inverse.ravel().astype(np.int64)
+    if values.ndim > 1 and values.size:
+        # rank each column, then fold the columns in, first column most significant
+        codes = np.zeros(len(values), dtype=np.int64)
+        for column in values.reshape(len(values), -1).T:
+            codes = _pair(codes, dense_codes(column)[0])
+        return codes
+    return dense_codes(values.ravel())[0]
 
 
 def _pair(a, b):
     return _dense(a * (int(b.max()) + 1) + b)
 
 
-def _cmi_codes(x, y, z, estimator, sizes=None):
+def _cmi_counts(x, y, z):
+    """
+    The counts of the joint outcomes of `(x, z)`, `(y, z)`, `(x, y, z)` and `z`,
+    from dense integer codes. They are marginals of one table of every `(x, y, z)`
+    when it is small enough to count into directly, and come from re-ranked pair
+    codes otherwise.
+    """
+    nx, ny, nz = (int(c.max()) + 1 for c in (x, y, z))
+    if fits_dense(nx * ny * nz, len(x)):
+        xyz = np.bincount((x * ny + y) * nz + z, minlength=nx * ny * nz).reshape(nx, ny, nz)
+        return xyz.sum(axis=1).ravel(), xyz.sum(axis=0).ravel(), xyz.ravel(), xyz.sum(axis=(0, 1))
+    xz, yz = _pair(x, z), _pair(y, z)
+    return np.bincount(xz), np.bincount(yz), np.bincount(_pair(xz, y)), np.bincount(z)
+
+
+def _cmi_codes(x, y, z, estimator, sizes=None, counts=None):
     """
     :math:`I[x : y \\mid z]` in bits from dense integer codes. `sizes` gives the
     alphabet sizes of `x`, `y` and `z`; joint alphabets are their products.
+    `counts` are the joint counts from :func:`_cmi_counts`, if already computed.
     """
     Kx, Ky, Kz = sizes if sizes is not None else (x.max() + 1, y.max() + 1, z.max() + 1)
-
-    def H(codes, K):
-        return _entropy(np.bincount(codes), estimator, int(K))
-
-    xz, yz = _pair(x, z), _pair(y, z)
-    xyz = _pair(xz, y)
-    return H(xz, Kx * Kz) + H(yz, Ky * Kz) - H(xyz, Kx * Ky * Kz) - H(z, Kz)
-
-
-def _check_joint(*codes):
-    """
-    Warn if the joint outcomes of aligned code arrays are undersampled.
-    """
-    joint = codes[0]
-    for c in codes[1:]:
-        joint = _pair(joint, c)
-    check_sampling(len(np.unique(joint)), len(joint), stacklevel=3)
+    xz, yz, xyz, zs = _cmi_counts(x, y, z) if counts is None else counts
+    return (
+        _entropy(xz, estimator, int(Kx * Kz))
+        + _entropy(yz, estimator, int(Ky * Kz))
+        - _entropy(xyz, estimator, int(Kx * Ky * Kz))
+        - _entropy(zs, estimator, int(Kz))
+    )
 
 
 def conditional_mutual_information(x, y, z=None, estimator="plugin", alphabet_sizes=None):
@@ -854,14 +866,15 @@ def conditional_mutual_information(x, y, z=None, estimator="plugin", alphabet_si
     """
     x, y = _dense(x), _dense(y)
     z = np.zeros_like(x) if z is None else _dense(z)
-    _check_joint(x, y, z)
+    counts = _cmi_counts(x, y, z)
+    check_sampling(int(np.count_nonzero(counts[2])), len(x), stacklevel=2)
     sizes = None
     if alphabet_sizes is not None:
         sizes = tuple(alphabet_sizes) + (1,) * (3 - len(alphabet_sizes))
         observed = (x.max() + 1, y.max() + 1, z.max() + 1)
         if any(s < o for s, o in zip(sizes, observed, strict=True)):
             raise ValueError("`alphabet_sizes` are smaller than the numbers of observed values.")
-    return _cmi_codes(x, y, z, estimator, sizes)
+    return _cmi_codes(x, y, z, estimator, sizes, counts)
 
 
 @renamed_kwarg("prng", "rng")

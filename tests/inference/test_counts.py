@@ -1,11 +1,49 @@
 """
-Tests for dit.inference.pycounts
+Tests for dit.inference.counts
 """
 
+from collections import Counter
+
 import numpy as np
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from dit import Distribution
-from dit.inference import distribution_from_data
+from dit.inference import Trials, distribution_from_data, get_counts
+
+
+def _window_counts(trials, L):
+    """
+    Counter of the overlapping length-`L` windows of each trial.
+    """
+    counts = Counter()
+    for t in trials:
+        counts.update(tuple(t[i : i + L]) for i in range(len(t) - L + 1))
+    return counts
+
+
+@settings(max_examples=50, deadline=None)
+@given(st.lists(st.lists(st.integers(-2, 2), max_size=30), min_size=1, max_size=4), st.integers(1, 4))
+def test_counts_match_window_counter(trials, L):
+    expected = _window_counts(trials, L)
+    data = Trials(trials) if len(trials) > 1 else trials[0]
+    assert get_counts(data, L).tolist() == [expected[w] for w in sorted(expected)]
+    if expected:
+        d = distribution_from_data(data, L, base="linear")
+        total = sum(expected.values())
+        outcomes = [w[0] for w in sorted(expected)] if L == 1 else sorted(expected)
+        assert list(d.outcomes) == outcomes
+        assert np.allclose(d.pmf, [expected[w] / total for w in sorted(expected)])
+
+
+def test_counts_edge_lengths():
+    assert get_counts([0, 1, 1], 0).tolist() == [4]
+    assert get_counts([0, 1], 3).tolist() == []
+
+
+def test_dfd_string():
+    d = distribution_from_data("0110", 2, base="linear")
+    assert d.is_approx_equal(Distribution([("0", "1"), ("1", "0"), ("1", "1")], [1 / 3, 1 / 3, 1 / 3]))
 
 
 def test_dfd():

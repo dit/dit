@@ -13,6 +13,8 @@ __all__ = (
     "check_sampling",
     "as_generator",
     "decode",
+    "dense_codes",
+    "fits_dense",
     "is_trials",
     "standardize",
     "standardize_trials",
@@ -131,6 +133,47 @@ def standardize(data):
     return codes, alphabet
 
 
+def fits_dense(cells, n):
+    """
+    Whether counting `n` items into a table of `cells` entries beats sorting them:
+    the table must be small, or have at most sixteen entries per item and fit in
+    memory.
+    """
+    return cells <= max(1 << 16, min(16 * n, 1 << 22))
+
+
+def dense_codes(values):
+    """
+    Integer codes ``0..K-1`` ranking a 1D array of labels, and the `K` sorted
+    distinct labels.
+
+    This is :func:`numpy.unique` with ``return_inverse``, but integer labels in a
+    small range are counted rather than sorted.
+
+    Returns
+    -------
+    codes : np.ndarray
+        The rank of each label among the distinct labels.
+    uniques : np.ndarray
+        The distinct labels, in sorted order.
+    """
+    values = np.asarray(values)
+    if values.dtype.kind in "biu" and len(values):
+        lo, hi = int(values.min()), int(values.max())
+        if fits_dense(hi - lo + 1, len(values)):
+            if values.dtype.kind == "u":
+                shifted = (values - values.min()).astype(np.intp)
+            else:
+                shifted = values.astype(np.int64) - lo
+            present = np.bincount(shifted, minlength=hi - lo + 1) > 0
+            codes = (np.cumsum(present) - 1)[shifted].astype(np.int64)
+            uniques = np.empty(int(present.sum()), dtype=values.dtype)
+            uniques[codes] = values
+            return codes, uniques
+    uniques, codes = np.unique(values, return_inverse=True)
+    return codes.ravel().astype(np.int64), uniques
+
+
 def _symbols_of(data):
     arr = np.asarray(data)
     return [tuple(row) for row in arr] if arr.ndim > 1 else arr.tolist()
@@ -152,6 +195,11 @@ def standardize_trials(data):
     alphabet : list
         ``alphabet[c]`` is the symbol with code ``c``.
     """
+    arrays = [np.asarray(t) for t in data] if is_trials(data) else [np.asarray(data)]
+    single = arrays and all(a.ndim == 1 for a in arrays) and len({a.dtype for a in arrays}) == 1
+    if single and arrays[0].dtype.kind in "biu":
+        codes, uniques = dense_codes(np.concatenate(arrays))
+        return np.split(codes, np.cumsum([len(a) for a in arrays])[:-1]), uniques.tolist()
     sequences = [_symbols_of(t) for t in data] if is_trials(data) else [_symbols_of(data)]
     alphabet = sorted(set().union(*map(set, sequences)))
     index = {s: i for i, s in enumerate(alphabet)}
@@ -219,5 +267,9 @@ def word_counts(codes, L, M):
     ids = word_codes(codes, L, M)
     if len(ids) == 0:
         return np.zeros(0, dtype=float)
+    size = int(ids.max()) + 1
+    if fits_dense(size, len(ids)):
+        counts = np.bincount(ids, minlength=size)
+        return counts[counts > 0].astype(float)
     _, counts = np.unique(ids, return_counts=True)
     return counts.astype(float)
