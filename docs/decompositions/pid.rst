@@ -220,7 +220,7 @@ Each measure is a class, constructed from a distribution and, optionally, the so
      - concave envelopes of ROC curves
    * - :class:`PID_CI`
      - union information
-     - optimization
+     - maximum over finitely many conditionally independent distributions (no optimization)
    * - :class:`PID_MES`, :class:`PID_Do`, :class:`PID_RR`
      - bivariate
      - closed form
@@ -754,7 +754,7 @@ Gomes & Figueiredo :cite:`gomes2024measure` define a *union* information rather 
 
    \Ici{A_0, \ldots, A_{m-1} \to Y} = \min\left\{ \I{A : Y},\; \max_{q} \I{A : Y}_q \right\}
 
-Synergy is the information lost by assuming the sources are conditionally independent given the target, :math:`S^{CI} = \I{A : Y} - \Ici{A_0, \ldots, A_{m-1} \to Y} \geq 0`. Sources contained in another source, or a deterministic function of another source, are removed first. Each source is tested against the others one at a time: a source that only several others determine together, such as :math:`X_0 = (X_1, X_2)` in ``trivariates['xor shared']``, is kept, which keeps the union information monotone and independent of the order of the sources.
+Synergy is the information lost by assuming the sources are conditionally independent given the target, :math:`S^{CI} = \I{A : Y} - \Ici{A_0, \ldots, A_{m-1} \to Y} \geq 0`. Sources contained in another source are removed first, which does not change the result. Sources that are a deterministic function of another source are kept, as in the corrected definition (arXiv:2403.16575v3), since removing them can violate monotonicity. Adding a copy of a source can therefore change the union information and the synergy (the measure does not satisfy the monotonicity property of Griffith and Koch :cite:`griffith2014quantifying`, whose equality condition covers sources that are functions of existing ones): on ``trivariates['anddup']``, where :math:`X_2` is a copy of :math:`X_0`, :math:`S^{CI} \approx 0.130`, whereas :math:`S^{CI} \approx 0.270` on ``bivariates['and']``. The authors also provide an implementation, CIsynergy (https://github.com/andrefcorreiagomes/CIsynergy).
 
 ``PID_CI`` is built on ``BaseSynergyPID``, which turns a synergy (equivalently, union information) into redundancies by inclusion-exclusion over sub-collections of each antichain, as in the parthood formulation of Gutknecht et al. :cite:`gutknecht2021bits`:
 

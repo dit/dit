@@ -14,15 +14,21 @@ the true mutual information:
 
 and synergy is S^CI(A_1, ..., A_m -> T) = I(A; T) - I_∪^CI(A_1, ..., A_m -> T).
 
+Sources that are deterministic functions of other sources are not removed: this
+follows the corrected Definition 1 (arXiv:2403.16575v3), since removing them can
+violate monotonicity.
+
 References
 ----------
 .. [1] A. F. C. Gomes and M. A. T. Figueiredo, "A Measure of Synergy Based on
-       Union Information", Entropy 26, 271, 2024.
+       Union Information", Entropy 26, 271, 2024; corrected version,
+       arXiv:2403.16575v3.
+.. [2] The authors' implementation, CIsynergy:
+       https://github.com/andrefcorreiagomes/CIsynergy
 """
 
 import numpy as np
 
-from ...shannon import conditional_entropy
 from ...utils import flatten
 from ..pid import BaseSynergyPID
 
@@ -33,25 +39,20 @@ __all__ = (
 )
 
 
-def _prune_sources(d, sources, tol=1e-9):
+def _prune_sources(sources):
     """
-    Remove sources which are subsets of other sources, then sources which are a
-    deterministic function of another source.
+    Remove sources which are subsets of other sources, and identical sources.
 
-    Each source is tested against the others one at a time, as the stronger
-    monotonicity of Section 4.2.1 of :cite:`gomes2024measure` asks: testing it
-    against all of them together would drop (Y1, Y2) beside Y1 and Y2, which
-    makes the union information depend on the order of the sources and lowers
-    it when a source is added.
+    Such a source adds no partition to those of the other sources, so removing
+    it does not change the union information. Sources which are a deterministic
+    function of another source are kept: removing them can violate monotonicity
+    (Section 3.3 of the corrected version of :cite:`gomes2024measure`,
+    arXiv:2403.16575v3).
 
     Parameters
     ----------
-    d : Distribution
-        The joint distribution.
     sources : iterable of iterables
         The sources.
-    tol : float
-        Conditional entropies below `tol` are treated as zero.
 
     Returns
     -------
@@ -65,11 +66,6 @@ def _prune_sources(d, sources, tol=1e-9):
         if any(set(src) < set(o) for o in others) or src in kept:
             continue
         kept.append(src)
-
-    for src in list(kept):
-        if any(conditional_entropy(d, list(src), list(other)) < tol for other in kept if other != src):
-            kept.remove(src)
-
     return kept
 
 
@@ -165,11 +161,12 @@ def union_ci(d, sources, target):
 
     Notes
     -----
-    Following Definition 1 of :cite:`gomes2024measure`, sources contained in
-    another source are dropped, as are sources which are a deterministic function
-    of another source.
+    Following the corrected Definition 1 of :cite:`gomes2024measure`
+    (arXiv:2403.16575v3), sources contained in another source are dropped, which
+    does not change the result; sources which are a deterministic function of
+    another source are kept.
     """
-    sources = _prune_sources(d, sources)
+    sources = _prune_sources(sources)
     variables = tuple(sorted(set(flatten(sources))))
     if not variables:
         return 0.0
@@ -217,7 +214,8 @@ class PID_CI(BaseSynergyPID):
     References
     ----------
     A. F. C. Gomes and M. A. T. Figueiredo, "A Measure of Synergy Based on
-    Union Information", Entropy 26, 271, 2024.
+    Union Information", Entropy 26, 271, 2024; corrected version,
+    arXiv:2403.16575v3.
     """
 
     _name = "I_∪^CI"
