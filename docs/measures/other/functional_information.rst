@@ -67,7 +67,7 @@ The two directions of a channel generally differ:
 Channel Simulation
 ==================
 
-The least expected entropy :math:`\H{Y | Z}` over functional representations :math:`Y = f(X, Z)` is :math:`\I{X : Y}` plus the excess functional information :cite:`li2018strong`. dit computes it exactly with :func:`dit.rate_distortion.excess_functional_information`, using a linear program over random functions. Write :math:`R^*` for this least entropy. Theorem 1 of :cite:`flamich2026functional` brackets it:
+The least expected entropy :math:`\H{Y | Z}` over functional representations :math:`Y = f(X, Z)` is :math:`\I{X : Y}` plus the excess functional information :cite:`li2018strong`. dit computes it exactly with :func:`dit.rate_distortion.excess_functional_information`, using a closed form for three inputs or either binary alphabet, and a linear program over random functions in general. Write :math:`R^*` for this least entropy. Theorem 1 of :cite:`flamich2026functional` brackets it:
 
 .. math::
 
@@ -80,6 +80,30 @@ The lower bound holds with equality whenever :math:`Y` is binary (Proposition 7 
    p(y|x) = \begin{pmatrix} 1 - \epsilon & 0 & \epsilon \\ \epsilon & 1 - \epsilon & 0 \\ 0 & \epsilon & 1 - \epsilon \end{pmatrix}
 
 with :math:`1/3 < \epsilon < 1/2`. For other channels too large for the linear program, :func:`dit.rate_distortion.excess_functional_information_bounds` returns this bracket. The :ref:`functional rate-distortion function <functional_rate_distortion>` is the analogous lossy compression quantity.
+
+.. _ternary-simulation:
+
+Three inputs
+------------
+
+Suppose :math:`X` has three values of positive probability and :math:`Y` has any finite alphabet.
+Write :math:`K_{iy}=p(y|i)`, let :math:`v_y` be the median of column :math:`y` of this **conditional** matrix, and put :math:`M=\sum_y v_y`.
+With :math:`h` the binary entropy in bits,
+
+.. math::
+
+   R^* = I_F(X \to Y) + (M-1)_+ \left(\H{X} - \max_i h(p(i))\right),
+
+where :math:`t_+=\max(t,0)`. Thus the lower bound is tight exactly when :math:`M\leq 1`.
+For the cyclic channel above with uniform input and :math:`\epsilon=0.4`, the gap is :math:`(1.2-1)\cdot 2/3=2/15` bits.
+
+A penalty for each input-output pair gives a lower bound on the cost of any mixture of deterministic maps.
+A mixture adapted from the three-way coupling of Makur and Singh :cite:`makur2024doeblin` attains the bound.
+In each column, match all three rows up to the minimum, then the two largest entries up to the median, for a total mass :math:`M` across all columns.
+When :math:`M>1`, removing the excess mass :math:`M-1` from pairs that omit a most probable input minimizes the cost because those pairs have the highest cost per unit of mass, :math:`\max_i h(p(i))`.
+See the `two-page proof (PDF) <https://github.com/ozimchuk/math/blob/9a41ce36c50ac32ef021f6464c7ee185388802ae/results/ternary-channel/proof.pdf>`_ and the `Lean formalization <https://github.com/ozimchuk/math/tree/9a41ce36c50ac32ef021f6464c7ee185388802ae/results/ternary-channel>`_.
+
+To avoid subtraction, the implementation evaluates :math:`\H{X}-\max_i h(p(i))` as :math:`(a+b)h(a/(a+b))`, where :math:`a,b` are the two smallest input probabilities.
 
 Rényi Functional Information
 ============================

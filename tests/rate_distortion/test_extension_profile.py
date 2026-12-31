@@ -378,29 +378,90 @@ def independent_pair():
     return dit.Distribution(["00", "01", "10", "11"], [0.18, 0.12, 0.42, 0.28])
 
 
+def _nonperfect_four():
+    """Four inputs, three outputs and no perfect representation."""
+    return np.array([[1, 0, 1], [2, 0, 0], [1, 1, 0], [0, 1, 1]]) / 8
+
+
 def test_excess_functional_information_gives_up_beyond_max_functions():
-    """
-    A 3 x 3 block has 3**3 = 27 candidate functions: the program runs at max_functions=27 and gives up at 26. At
-    eps = 0.4 the cyclic channel has no perfect functional representation to fall back on.
-    """
-    pxy = _cyclic(0.4)
-    _, height = excess_functional_information(pxy, max_functions=27)
+    """This 4 x 3 block has 3**4 = 81 candidate functions. The program runs at max_functions=81 and gives up at 80."""
+    pxy = _nonperfect_four()
+    _, height = excess_functional_information(pxy, max_functions=81)
     assert height == pytest.approx(excess_functional_information(pxy, reduce=False)[1], abs=1e-8)
     for reduce in (True, False):
-        assert excess_functional_information(pxy, max_functions=26, reduce=reduce) == (None, None)
+        assert excess_functional_information(pxy, max_functions=80, reduce=reduce) == (None, None)
 
 
 def test_excess_functional_information_certifies_perfect_blocks():
-    """
-    At eps = 0.2 the cyclic channel is a mixture of four maps whose cells are upper level sets of p(y|x), so
-    Proposition 6 of Flamich et al. gives inf H[Y|W] = I_F without the 27-function program, which still gives up.
-    Finding the four maps takes more than three candidate cells.
-    """
-    pxy = _cyclic(0.2)
+    """At eps = 0.2 the identity and four constant maps certify equality without the 256-function program."""
+    pxy = _symmetric(4, 0.2)
     fi = functional_information_pmf(pxy)
-    assert excess_functional_information(pxy, max_functions=26)[1] == pytest.approx(fi, abs=1e-12)
-    assert excess_functional_information(pxy, max_functions=26, reduce=False) == (None, None)
+    assert excess_functional_information(pxy, max_functions=255)[1] == pytest.approx(fi, abs=1e-12)
+    assert excess_functional_information(pxy, max_functions=255, reduce=False) == (None, None)
     assert excess_functional_information(pxy, max_functions=3) == (None, None)
+
+
+@pytest.mark.parametrize("eps", [0.2, 1 / 3, 0.4, 0.5])
+def test_ternary_input_exact_without_enumeration(eps):
+    """The median sum is 3 eps. The two smaller prior masses are in the ratio 2:1."""
+    pxy = _cyclic(eps, p_x=(1 / 3, 1 / 2, 1 / 6))
+    psi, height = excess_functional_information(pxy, max_functions=0)
+    gap = max(0, 3 * eps - 1) * _h(1 / 3) / 2
+    assert height == pytest.approx(functional_information_pmf(pxy) + gap, abs=1e-12)
+    assert (psi, height) == pytest.approx(excess_functional_information(pxy, reduce=False), abs=1e-9)
+    assert excess_functional_information_bounds(pxy, max_functions=0) == pytest.approx((psi, psi), abs=1e-12)
+    assert excess_functional_information(pxy, max_functions=26, reduce=False) == (None, None)
+
+
+def _dense_ternary():
+    channel = np.array([[8, 1, 5, 2], [7, 5, 1, 3], [1, 8, 6, 1]]) / 16
+    return channel * np.array([3, 1, 12])[:, None] / 16
+
+
+def test_ternary_dense_majority():
+    """Full support does not imply a perfect representation. Here M = 19/16 and p_max = 3/4."""
+    pxy = _dense_ternary()
+    exact = excess_functional_information(pxy, reduce=False)
+    assert exact[1] - functional_information_pmf(pxy) == pytest.approx(3 / 64 * _h(1 / 4), abs=1e-12)
+    assert excess_functional_information(pxy, max_functions=0) == pytest.approx(exact, abs=1e-12)
+    assert excess_functional_information_bounds(pxy, max_functions=0) == pytest.approx((exact[0],) * 2, abs=1e-12)
+
+
+def test_ternary_formula_applies_to_reduced_blocks():
+    """A four-input channel with identical last two rows reduces to a ternary one."""
+    pxy = _cyclic(0.4, p_x=(0.5, 0.3, 0.2))
+    split = np.vstack([pxy[:2], pxy[2] / 2, pxy[2] / 2])
+    exact = excess_functional_information(split, reduce=False)
+    assert excess_functional_information(split, max_functions=0) == pytest.approx(exact, abs=1e-9)
+    assert excess_functional_information_bounds(split, max_functions=0) == pytest.approx((exact[0],) * 2, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    "pxy",
+    [_dense_ternary(), np.array([[4, 1, 2, 0], [1, 3, 1, 0], [0, 0, 0, 8]]) / 20],
+    ids=["connected", "disconnected"],
+)
+def test_excess_functional_information_with_impossible_symbols(pxy):
+    """After dropping impossible symbols, only the connected case needs the three-input formula."""
+    padded = np.pad(pxy, ((1, 0), (0, 1)))
+    exact = excess_functional_information(pxy, reduce=False)
+    assert excess_functional_information(padded, max_functions=0) == pytest.approx(exact, abs=1e-9)
+    assert excess_functional_information_bounds(padded, max_functions=0) == pytest.approx((exact[0],) * 2, abs=1e-9)
+
+
+def test_ternary_formula_wide_output():
+    """Each column has two positive entries. The median sum is 3 * sum(t) / sum(2*t + 1)."""
+    t = np.arange(1, 33)
+    block = np.array([t + 1, t, np.zeros_like(t)])
+    pxy = np.hstack([np.roll(block, i, axis=0) for i in range(3)])
+    pxy = pxy / pxy.sum()
+    gap = (3 * t.sum() / (2 * t + 1).sum() - 1) * 2 / 3
+    psi, height = excess_functional_information(pxy)
+    # No constant map fits the support. Two-output maps split the uniform input into masses 1/3 and 2/3.
+    assert height == pytest.approx(_h(1 / 3), abs=1e-12)
+    assert height == pytest.approx(functional_information_pmf(pxy) + gap, abs=1e-12)
+    assert excess_functional_information_bounds(pxy) == pytest.approx((psi, psi), abs=1e-12)
+    assert excess_functional_information(pxy, reduce=False) == (None, None)
 
 
 def test_excess_functional_information_binary_blocks_skip_the_program():
@@ -498,9 +559,9 @@ def test_excess_functional_information_bounds_are_tight_when_exact():
 
 def test_excess_functional_information_bounds_bracket_large_blocks():
     """Past max_functions a block contributes [I_F, min(I_F + log2 e, H[Y])], which holds the exact value."""
-    pxy = _cyclic(0.4, p_x=(0.5, 0.3, 0.2))
+    pxy = _nonperfect_four()
     psi, _ = excess_functional_information(pxy)
-    lower, upper = excess_functional_information_bounds(pxy, max_functions=26)
+    lower, upper = excess_functional_information_bounds(pxy, max_functions=80)
     p_x, p_y = pxy.sum(1), pxy.sum(0)
     mi = float((pxy[pxy > 0] * np.log2(pxy[pxy > 0] / np.outer(p_x, p_y)[pxy > 0])).sum())
     fi = functional_information_pmf(pxy)
