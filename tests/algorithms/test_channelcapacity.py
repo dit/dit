@@ -266,6 +266,31 @@ def test_does_not_stop_early(method, eliminate):
     assert upper - lower <= 1e-10
 
 
+NEARLY_IDENTICAL = np.array(
+    [
+        [1, 0],
+        [10 / 111, 101 / 111],
+        [1, 0],
+        [10 / 11, 1 / 11],
+        [1 / 11, 10 / 11],
+        [100 / 101, 1 / 101],
+    ]
+)
+
+
+@pytest.mark.parametrize("method", ["ba", "accelerated"])
+@pytest.mark.parametrize("eliminate", [False, True])
+def test_elimination_adds_inputs(method, eliminate):
+    """
+    Inputs 1 and 4, the first two active ones, have nearly identical rows: plain
+    Blahut-Arimoto on them used the whole budget and returned 1.5e-6 bits.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        cc, _ = channel_capacity(NEARLY_IDENTICAL, atol=1e-9, rtol=0, method=method, eliminate=eliminate)
+    assert cc == pytest.approx(0.7798649517098886, abs=2e-9)
+
+
 def test_max_iters_warns():
     with pytest.warns(RuntimeWarning, match="did not reach tolerance"):
         cc, _ = channel_capacity(STOPS_EARLY, atol=1e-12, rtol=0, maxiter=3, method="ba")
