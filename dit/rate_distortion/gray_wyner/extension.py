@@ -205,12 +205,30 @@ def _certify_perfect(pxy, max_cells):
     return res.status == 0
 
 
+def _ternary_inf_h(pxy):
+    """Minimum H[Y|W] for three inputs. See the proof linked in the functional information guide."""
+    px = pxy.sum(1)
+    channel = pxy / px[:, None]
+    middle = np.sort(channel, axis=0)[1].sum()
+    # H[X] - max_i h(p_i) is the conditional entropy left after singling out
+    # the most likely input. Compute it directly on the two smaller masses.
+    rest = np.sort(px)[:2]
+    mass = rest.sum()
+    penalty = mass * _h(rest / mass)
+    return float(functional_information_pmf(pxy) + max(0.0, middle - 1) * penalty)
+
+
 def _block_inf_h(pxy, max_functions):
     """
     inf_{W indep X} H[Y|W] for one reduced block: the functional information when either alphabet is binary or the
-    block has a perfect functional representation, else the random-function linear program (None if it is too large).
+    block has a perfect functional representation, the closed form for three inputs, else the random-function
+    linear program (None if it is too large).
     """
-    if min(pxy.shape) <= 2 or _certify_perfect(pxy, max_functions):
+    if min(pxy.shape) <= 2:
+        return functional_information_pmf(pxy)
+    if pxy.shape[0] == 3:
+        return _ternary_inf_h(pxy)
+    if _certify_perfect(pxy, max_functions):
         return functional_information_pmf(pxy)
     return _inf_h_given_independent(pxy, max_functions)
 
@@ -270,6 +288,16 @@ def excess_functional_information(pxy, max_functions=200_000, reduce=True):
     likelier input for; these are admissible maps, so by Proposition 6 of
     :cite:`flamich2026functional` a perfect functional representation exists.
 
+    For three inputs, let :math:`M` be the sum of the column medians of
+    :math:`p(y|x)` and :math:`h` the binary entropy in bits. The infimum is
+
+    .. math::
+
+        I_F(X \\to Y) + \\max(0, M-1)\\left(H[X]-\\max_x h(p(x))\\right).
+
+    This takes linear time in the number of outputs, even when the functional
+    information lower bound is strict. See :ref:`ternary-simulation` for a proof sketch.
+
     Any other block with a perfect functional representation, one whose infimum is
     :math:`I_F(X \\to Y)`, is also solved in closed form. By Proposition 6 of
     :cite:`flamich2026functional`, a block has one iff its channel is a mixture of
@@ -294,10 +322,11 @@ def excess_functional_information(pxy, max_functions=200_000, reduce=True):
         The joint pmf p(x, y), shape ``(|X|, |Y|)``.
     max_functions : int
         Give up (return None) if a reduced block with no binary alphabet has more
-        functions than this, unless a search examining at most this many candidate
-        cells finds a perfect functional representation for it.
+        functions than this, unless the three-input formula applies or a search
+        examining at most this many candidate cells finds a perfect functional
+        representation for it.
     reduce : bool
-        Whether to apply the reductions, the binary closed form, and the search for
+        Whether to apply the reductions, the binary and three-input closed forms, and the search for
         perfect functional representations (False solves the raw program, for
         testing).
 
@@ -346,8 +375,9 @@ def excess_functional_information_bounds(pxy, max_functions=200_000):
         The joint pmf p(x, y), shape ``(|X|, |Y|)``.
     max_functions : int
         Bracket, rather than solve, a reduced block with no binary alphabet that
-        has more functions than this, unless a search examining at most this many
-        candidate cells finds a perfect functional representation for it.
+        has more functions than this, unless the three-input formula applies or
+        a search examining at most this many candidate cells finds a perfect
+        functional representation for it.
 
     Returns
     -------
@@ -873,7 +903,7 @@ class ExtensionProfile:
     def excess_functional_information(self):
         """
         The side corners ``(H[X], I + Psi, I + Psi)`` and mirror :cite:`li2018strong`, exact by
-        linear program or, for binary blocks and blocks with a perfect functional representation,
+        linear program or, for binary blocks, three-input blocks and blocks with a perfect functional representation,
         in closed form (None for alphabets too large; see `excess_functional_information_bounds`).
         Returns (points, {direction: Psi}).
         """
