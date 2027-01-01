@@ -36,6 +36,8 @@ __all__ = (
 _LN2 = np.log(2)
 _TINY = np.finfo(float).tiny
 _MAX_STEP = 1e6
+# Iterations on the active inputs of _active_set between checks for new ones.
+_ACTIVE_SET_CHUNK = 1000
 
 
 def _row_plogp(P):
@@ -147,6 +149,12 @@ def _active_set(P, plogp, tol, maxiter, accelerated, offset=None):
     stops once every inactive input also satisfies the Kuhn-Tucker condition
     ``D(P_x || q) <= lower + tol``, which is exactly Blahut's bound gap
     :cite:`Blahut1972` over the full input alphabet.
+
+    While inactive inputs remain, the sub-channel is iterated at most
+    ``_ACTIVE_SET_CHUNK`` steps at a time, and the violators are added after
+    each chunk. Otherwise a sub-channel whose capacity is tiny, such as two
+    nearly identical inputs, could use the whole budget before any other input
+    is considered.
     """
     n = P.shape[0]
     uniform = np.full(n, 1 / n)
@@ -159,12 +167,15 @@ def _active_set(P, plogp, tol, maxiter, accelerated, offset=None):
     total_iters = 0
     while True:
         sub_offset = None if offset is None else offset[active]
+        budget = maxiter - total_iters
+        if len(active) < n:
+            budget = min(budget, _ACTIVE_SET_CHUNK)
         logr, r, q, _, lower, upper, iters = _blahut_arimoto(
             P[active],
             plogp[active],
             logr,
             tol,
-            maxiter - total_iters,
+            budget,
             accelerated,
             sub_offset,
         )
@@ -178,7 +189,8 @@ def _active_set(P, plogp, tol, maxiter, accelerated, offset=None):
         inactive = np.setdiff1d(np.arange(n), active)
         violators = inactive[D[inactive] > lower + tol(lower)]
         if len(violators) == 0:
-            break
+            # The sub-channel has not converged yet: keep iterating it.
+            continue
         violators = violators[np.argsort(-D[violators])][: len(active)]
         logr = np.concatenate([logr, np.full(len(violators), logr.max())])
         order = np.argsort(np.concatenate([active, violators]))
