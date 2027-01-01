@@ -2,7 +2,9 @@
 Tests for dit.pid.measures.ici (conditional-independence union information I_∪^CI).
 
 Values are from Gomes & Figueiredo, "A Measure of Synergy Based on Union
-Information", Entropy 26, 271, 2024.
+Information", Entropy 26, 271, 2024, and its corrected version,
+arXiv:2403.16575v3, whose Definition 1 no longer removes sources that are
+deterministic functions of other sources.
 """
 
 import pytest
@@ -68,9 +70,12 @@ def test_table9_trivariate(outcomes, sources, target, expected):
 
 
 def test_table9_anddup():
-    """Paper Table 9: ANDDUPLICATE has the same synergy as AND."""
+    """
+    Table 8 of arXiv:2403.16575v3 (Table 9 of the published version): S^CI(ANDDUPLICATE)
+    = 0.130, since the copy of a source is no longer removed (it was 0.270, as for AND).
+    """
     d = trivariates["anddup"]
-    assert synergy_ci(d, [[0], [1], [2]], [3]) == pytest.approx(0.2704, abs=1e-3)
+    assert synergy_ci(d, [[0], [1], [2]], [3]) == pytest.approx(0.1303, abs=1e-3)
 
 
 def test_and_decomposition():
@@ -103,11 +108,28 @@ def test_adapted_reduced_or_iq():
     assert union_ci(d, [[1], [2]], [0]) == pytest.approx(0.549, abs=1e-3)
 
 
-def test_deterministic_source_removed():
-    """Paper Sec. 3.3: with Y3 = Y2 and T = Y1 AND Y2, I_∪(Y1, Y2, Y3) = I_∪(Y1, Y2) = 0.5409."""
+def test_deterministic_source_kept():
+    """
+    arXiv:2403.16575v3, Sec. 3.3: with Y3 = Y2 and T = Y1 AND Y2, the copy Y3 is kept, so
+    I_∪(Y1, Y2, Y3) = 0.6810 > 0.5409 = I_∪(Y1, Y2).
+    """
     d = _uniform([(0, 0, 0, 0), (0, 1, 1, 0), (1, 0, 0, 0), (1, 1, 1, 1)])
-    assert union_ci(d, [[0], [1], [2]], [3]) == pytest.approx(0.5409, abs=1e-3)
+    assert _prune_sources([[0], [1], [2]]) == [(0,), (1,), (2,)]
+    assert union_ci(d, [[0], [1], [2]], [3]) == pytest.approx(0.6810, abs=1e-3)
     assert union_ci(d, [[0], [1]], [3]) == pytest.approx(0.5409, abs=1e-3)
+
+
+def test_monotone_with_function_of_a_source():
+    """
+    arXiv:2403.16575v3, Sec. 3.3: add to the previous distribution a fair bit Y4. The source
+    (Y2, Y3) is a function of (Y3, Y4); removing it would give I_∪(Y1, (Y2, Y3), (Y3, Y4)) =
+    I_∪(Y1, (Y3, Y4)) = 0.5409 < 0.6810 = I_∪(Y1, (Y2, Y3)), violating monotonicity.
+    """
+    rows = [(y1, y2, y2, y4, y1 & y2) for y1 in (0, 1) for y2 in (0, 1) for y4 in (0, 1)]
+    d = _uniform(rows)
+    assert union_ci(d, [[0], [1, 2]], [4]) == pytest.approx(0.6810, abs=1e-3)
+    assert union_ci(d, [[0], [2, 3]], [4]) == pytest.approx(0.5409, abs=1e-3)
+    assert union_ci(d, [[0], [1, 2], [2, 3]], [4]) == pytest.approx(0.6810, abs=1e-3)
 
 
 def test_overlapping_sources_kept():
@@ -117,19 +139,18 @@ def test_overlapping_sources_kept():
     """
     d = trivariates["synergy"]
     sources = [[0, 1], [0, 2], [1, 2]]
-    assert _prune_sources(d, sources) == [(0, 1), (0, 2), (1, 2)]
+    assert _prune_sources(sources) == [(0, 1), (0, 2), (1, 2)]
     assert union_ci(d, sources, [3]) == pytest.approx(0.0, abs=1e-9)
 
 
-def test_source_determined_by_several_sources_kept():
+def test_functions_of_a_source_kept():
     """
-    A source that only several other sources determine together, as X0 = (X1, X2) is in
-    'xor shared', is kept, while X1 and X2, functions of X0, are dropped. The union is then
-    monotone and does not depend on the order of the sources, and the redundancy of all
-    three vanishes rather than being -1.
+    In 'xor shared', X0 = (X1, X2): no source is removed, the union does not depend on the
+    order of the sources, and the redundancy of all three vanishes.
     """
     d = trivariates["xor shared"]
-    assert _prune_sources(d, [[0], [1], [2]]) == _prune_sources(d, [[2], [1], [0]]) == [(0,)]
+    assert _prune_sources([[0], [1], [2]]) == [(0,), (1,), (2,)]
+    assert union_ci(d, [[2], [1], [0]], [3]) == pytest.approx(union_ci(d, [[0], [1], [2]], [3]))
     assert union_ci(d, [[0], [1], [2]], [3]) == pytest.approx(union_ci(d, [[0], [1]], [3])) == pytest.approx(1.0)
     pid = PID_CI(d)
     assert pid.get_red(((0,), (1,), (2,))) == pytest.approx(0.0, abs=1e-9)
@@ -203,3 +224,15 @@ def test_tiny_probabilities():
     assert union_ci(d, [[0]], [2]) == pytest.approx(coinformation(d, [[0], [2]]), abs=1e-12)
     assert synergy_ci(d, [[0], [1]], [2]) == pytest.approx(0.0, abs=1e-12)
     assert PID_CI(d).complete
+
+
+def test_subset_and_repeated_sources_dropped():
+    """A source contained in another source, or identical to another, adds no partition: it is dropped and the value is unchanged."""
+    d = trivariates["anddup"]
+    assert _prune_sources([[0], [0, 1], [1], [2], [2]]) == [(0, 1), (2,)]
+    assert union_ci(d, [[0], [0, 1], [2], [2]], [3]) == pytest.approx(coinformation(d, [[0, 1], [3]]))
+
+
+def test_no_sources():
+    """With no sources, the union information is 0."""
+    assert union_ci(trivariates["anddup"], [], [3]) == 0.0

@@ -750,6 +750,7 @@ COUNTEREXAMPLES = {
     ("PID_CI", "TM"): (COPY_OR, TWO, {}),
     ("PID_CI", "TC"): (AND_XOR, TWO, {}),
     ("PID_CI", "LB"): (trivariates["xor cat"], None, {}),
+    ("PID_CI", "SE"): (trivariates["anddup"], None, {}),
     ("PID_CI", "M1"): (trivariates["anddup"], None, {}),
     ("PID_CI", "S1"): (bivariates["pnt. unq."], None, {}),
     ("PID_CI", "*"): (bivariates["simple"], None, {}),
@@ -845,10 +846,11 @@ def test_counterexamples(measure, key, monkeypatch):
     assert pid.check(key, **kwargs).holds is False
 
 
-def test_ci_continuity_fails():
+def test_ci_continuity():
     """
     For fair bits X0, X1, T = (X0 and X1), and X2 = X0 flipped with probability e, the
-    redundancy of PID_CI jumps at e = 0, where X2 becomes a function of X0 and is pruned.
+    redundancy of PID_CI is continuous at e = 0, where X2 becomes a function of X0, since such
+    a source is not removed.
     """
 
     def redundancy(e):
@@ -857,9 +859,9 @@ def test_ci_continuity_fails():
         pmf = [(e if f else 1 - e) / 4 for _ in BITS for f in flips]
         return PID_CI(_distribution(outcomes, pmf), [[0], [1], [2]], [3]).get_red(((0,), (1,), (2,)))
 
-    assert claims_for("PID_CI")["CO"].holds is False
+    assert claims_for("PID_CI")["CO"].holds is True
     assert redundancy(1e-7) == pytest.approx(0.222, abs=1e-3)
-    assert redundancy(0) == pytest.approx(0.082, abs=1e-3)
+    assert redundancy(0) == pytest.approx(0.222, abs=1e-3)
 
 
 def test_ci_differentiability_fails():

@@ -184,14 +184,15 @@ Coordinate, directed and bounded constructions
 * :class:`PID_CI` uses a coordinate partition for union information. The Lean
   result is singleton normalization (SR); other claims in the registry have
   separate evidence. It is not a theorem of multivariate nonnegativity.
-  ``dit`` refutes additivity, continuity and differentiability without a published
+  ``dit`` refutes additivity and differentiability without a published
   source. The union information is the smaller of the information the sources
   together have about the target and its value under the conditionally
   independent coupling, each additive. The smaller one can
   differ between the factors of a product, and the two cross where the sources are
-  independent given the target, which kinks the redundancy. For two sources the cap
-  keeps the union information continuous. For three, a source that becomes a
-  function of another is pruned, and the redundancy jumps.
+  independent given the target, which kinks the redundancy. The redundancy is
+  continuous: each conditionally independent coupling is continuous in the
+  distribution, and, as in the corrected definition (arXiv:2403.16575v3), no
+  source is removed for being a function of another.
 * :class:`PID_SKAR_nw`, :class:`PID_SKAR_owa`, :class:`PID_SKAR_owb` and
   :class:`PID_SKAR_tw` expose directed rate premeasures as unique informations.
   Directed rates need not agree on a single redundancy. They do not inherit

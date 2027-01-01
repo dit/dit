@@ -1653,9 +1653,9 @@ def _determined_claims():
             "DB": _holds(_BY_IDENTITY["DB"]),
             "TM": _fails(_COPY_OR.format("0.082")),
             "TC": _fails(f"{_AND_XOR}, I_cap = 0.189, but the chain rule gives 0.115"),
-            "SE": _holds(
-                "a source that is a function of another is left out of their union, so in the inclusion-exclusion"
-                " sum the sub-collections with the source it determines cancel those without"
+            "SE": _fails(
+                "on 'anddup', where X2 is a copy of X0, I_cap({0}{1}{2}) = 0.222, but I_cap({0}{1}) = 0.082: a"
+                " source that is a function of another is not removed (Definition 1 of arXiv:2403.16575v3)"
             ),
             "LB": _fails("on 'xor cat', I_cap({0}{1}{2}) = -1, less than the 0 of a constant"),
             "TE": _holds(
@@ -1671,11 +1671,11 @@ def _determined_claims():
                 " each of which adds over independent systems: 'simple' has the first, 0.311, and 'synergy' the"
                 " second, 0, but the two together have min{1.311, 0.541}, so I_cap = 0.082 rather than 0.311"
             ),
-            "CO": _fails(
-                "for fair bits X0, X1, T = (X0 and X1), and X2 = X0 flipped with probability e, the coupling treats X2"
-                " as a second reading of T, and I_cap({0}{1}{2}) tends to 0.222 as e -> 0, but at e = 0 X2 is a"
-                " function of X0 and is pruned, and I_cap({0}{1}{2}) = 0.082; for two sources the cap"
-                " I(X0 X1 : T) absorbs the jump"
+            "CO": _holds(
+                "each q(t, a) = p(t) prod_B p(a_B | t) is continuous in p (it is at most p(t), so it tends to 0"
+                " where p(t) does), hence so are I_q(A : T) and I(A : T), the union information (the minimum of"
+                " I(A : T) and the maximum of the finitely many I_q(A : T)), and the redundancies (signed sums of"
+                " union informations)"
             ),
             "DI": _fails(
                 "for a fair bit T read by two binary symmetric channels with crossover 0.1, moving mass c to the"
