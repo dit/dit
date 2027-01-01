@@ -28,7 +28,7 @@ from dit.algorithms import (
     standard_moment,
     variance,
 )
-from dit.example_dists import binomial
+from dit.example_dists import binomial, uniform
 
 # ── expectation ──────────────────────────────────────────────────────────
 
@@ -191,10 +191,42 @@ def test_median_joint():
     assert np.allclose(median(d), [2, 1])
 
 
+def test_median_joint_opposite_order():
+    """The second variable falls as the first one rises."""
+    d = D([(0, 1), (1, 0), (2, 0)], [0.6, 0.2, 0.2])
+    assert np.allclose(median(d), [0, 1])
+
+
+@pytest.mark.parametrize("base", ["linear", 2, "e"])
+@pytest.mark.parametrize("q", [0, 0.1, 0.25, 0.5, 0.8, 1])
+def test_quantile_matches_numpy(q, base):
+    outcomes = [(0, 8, 3), (1, 2, 5), (4, 2, 0), (4, 6, 1), (7, 1, 5), (8, 0, 2)]
+    counts = np.array([1, 3, 2, 1, 1, 2])
+    d = D(outcomes, counts / counts.sum())
+    d.set_base(base)
+    sample = np.repeat(outcomes, counts, axis=0)
+    expected = np.quantile(sample, q, axis=0, method="averaged_inverted_cdf")
+    assert np.allclose(quantile(d, q), expected)
+    for i in range(3):
+        assert quantile(d.marginal([i]), q) == pytest.approx(expected[i])
+
+
+@pytest.mark.parametrize("n", range(2, 60))
+def test_median_uniform(n):
+    """The cumulative probabilities do not always add up to exactly 0.5."""
+    assert median(uniform(n)) == pytest.approx((n - 1) / 2)
+
+
 def test_quantile_extremes():
     d = D([(1,), (2,), (3,), (4,)], [0.25] * 4)
     assert quantile(d, 0.0) == pytest.approx(1.0)
     assert quantile(d, 1.0) == pytest.approx(4.0)
+
+
+def test_quantile_extremes_small_tails():
+    d = binomial(100, 0.5)
+    assert quantile(d, 0.0) == 0
+    assert quantile(d, 1.0) == 100
 
 
 def test_percentile_50():

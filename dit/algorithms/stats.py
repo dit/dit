@@ -260,9 +260,9 @@ def quantile(dist, q):
     """
     Compute the *q*-quantile of a distribution (0 <= q <= 1).
 
-    Uses the "lower" interpolation method: returns the largest outcome
-    *x* such that P(X <= x) <= q, averaging with the next outcome when
-    P(X <= x) == q exactly (matching :func:`median` behaviour).
+    Returns the smallest outcome *x* such that P(X <= x) >= q, averaged with
+    the next outcome when P(X <= x) == q (matching :func:`median` behaviour).
+    This is the ``averaged_inverted_cdf`` method of :func:`numpy.quantile`.
 
     For multi-dimensional distributions, operates on the marginal of
     each index independently.
@@ -278,28 +278,28 @@ def quantile(dist, q):
     quantiles : ndarray
     """
     numerical_test(dist)
-    cum = dist.pmf.cumsum()
-    outcomes = np.asarray(dist.outcomes)
+
+    outcomes, pmf = zip(*dist.zipped(mode="patoms"), strict=True)
+    outcomes = np.asarray(outcomes)
+    pmf = np.asarray(pmf, dtype=float)
 
     if outcomes.ndim == 1:
         outcomes = outcomes[:, np.newaxis]
 
+    # A cumulative probability equal to q can be off by a rounding error.
+    tol = 1e-12
+
     d = outcomes.shape[1]
     result = np.empty(d)
-
     for idx in range(d):
-        vals = outcomes[:, idx]
-        order = np.argsort(vals)
-        sorted_vals = vals[order]
-        sorted_cum = cum[order]
-
-        mask_gt = sorted_cum > q
-        mask_ge = sorted_cum >= q
-
-        g = sorted_vals[-1] if not mask_gt.any() else sorted_vals[mask_gt.argmax()]
-        ge = sorted_vals[-1] if not mask_ge.any() else sorted_vals[mask_ge.argmax()]
-
-        result[idx] = (g + ge) / 2
+        order = np.argsort(outcomes[:, idx])
+        vals = outcomes[order, idx]
+        cum = pmf[order].cumsum()
+        gt = np.searchsorted(cum, q * (1 + tol), side="right")
+        # The sum can round to 1 before the last outcome, so q = 1 needs no search.
+        ge = np.searchsorted(cum, q * (1 - tol), side="left") if q < 1 else gt
+        last = len(vals) - 1
+        result[idx] = (vals[min(gt, last)] + vals[min(ge, last)]) / 2
 
     if d == 1:
         return float(result[0])
